@@ -128,8 +128,8 @@ github.com/mitchellh/reflectwalk v1.0.2 h1:G2LzWKi524PWgd3mLHV8Y5k7s6XUvT0Gef6zx
 github.com/mitchellh/reflectwalk v1.0.2/go.mod h1:mSTlrgnPZtwu0c4WaC2kGObEpuNDbx0jmZXqmk4esnw=
 github.com/oklog/run v1.2.0 h1:O8x3yXwah4A73hJdlrwo/2X6J62gE5qTMusH0dvz60E=
 github.com/oklog/run v1.2.0/go.mod h1:mgDbKRSwPhJfesJ4PntqFUbKQRZ50NgmZTSPlFA0YFk=
-github.com/orion-belt-dev/orion-belt v1.5.0 h1:k2pp4ezG4oCMV9p5gjZRN9kiz49/ajg/01NE69jqY5g=
-github.com/orion-belt-dev/orion-belt v1.5.0/go.mod h1:cHlujsSEM12PMlO599i3gRzK0iR2dZRsIeMiAG4O6TI=
+github.com/orion-belt-dev/orion-belt v1.6.0 h1:HLyBUJ5m2xKMy0uu1zNPKN/dN64gk+aBOEyFu23FCEg=
+github.com/orion-belt-dev/orion-belt v1.6.0/go.mod h1:nw1vIpb3k8STCGlM3enUMfib6ZOAZtBl9+VjuE5GDME=
 github.com/pjbgf/sha1cd v0.3.2 h1:a9wb0bp1oC2TGwStyn0Umc/IGKQnEgF0vVaZ8QF8eo4=
 github.com/pjbgf/sha1cd v0.3.2/go.mod h1:zQWigSxVmsHEZow5qaLtPYxpcKMMQpa09ixqBxuCS6A=
 github.com/pmezard/go-difflib v1.0.0/go.mod h1:iKH77koFhYxTK1pcRnkKkqfTogsbg7gZNVY4sRDYZ/4=
