@@ -142,17 +142,18 @@ func (r *apiKeyResource) Read(ctx context.Context, req resource.ReadRequest, res
 	}
 
 	for i := range keys {
-		if keys[i].ID == state.ID.ValueString() {
-			k := &keys[i]
-			state.Name = types.StringValue(k.Name)
-			state.KeyPrefix = types.StringValue(k.KeyPrefix)
-			state.ExpiresAt = types.StringNull()
-			if k.ExpiresAt != nil {
-				state.ExpiresAt = types.StringValue(k.ExpiresAt.UTC().Format(time.RFC3339))
-			}
-			resp.Diagnostics.Append(resp.State.Set(ctx, state)...)
-			return
+		if keys[i].ID != state.ID.ValueString() {
+			continue
 		}
+		k := &keys[i]
+		state.Name = types.StringValue(k.Name)
+		state.KeyPrefix = types.StringValue(k.KeyPrefix)
+		state.ExpiresAt = types.StringNull()
+		if k.ExpiresAt != nil {
+			state.ExpiresAt = types.StringValue(k.ExpiresAt.UTC().Format(time.RFC3339))
+		}
+		resp.Diagnostics.Append(resp.State.Set(ctx, state)...)
+		return
 	}
 	// Key not found — it was revoked or deleted outside Terraform.
 	resp.State.RemoveResource(ctx)
