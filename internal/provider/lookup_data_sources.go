@@ -67,7 +67,7 @@ func (d *machineDataSource) Read(ctx context.Context, req datasource.ReadRequest
 	}
 	machines, err := d.data.client.ListMachines(ctx)
 	if err != nil {
-		resp.Diagnostics.AddError("Cannot list machines", err.Error())
+		addAPIError(&resp.Diagnostics, "Cannot list machines", err)
 		return
 	}
 	var m *sdk.Machine
@@ -139,7 +139,7 @@ func (d *userDataSource) Read(ctx context.Context, req datasource.ReadRequest, r
 	}
 	users, err := d.data.client.ListUsers(ctx)
 	if err != nil {
-		resp.Diagnostics.AddError("Cannot list users", err.Error())
+		addAPIError(&resp.Diagnostics, "Cannot list users", err)
 		return
 	}
 	for _, u := range users {

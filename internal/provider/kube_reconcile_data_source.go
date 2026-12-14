@@ -118,7 +118,7 @@ func (d *kubeReconcileDataSource) Read(ctx context.Context, req datasource.ReadR
 
 	result, err := d.data.client.KubeReconcile(ctx, cfg.MachineID.ValueString(), true)
 	if err != nil {
-		resp.Diagnostics.AddError("Cannot dry-run kube reconcile", err.Error())
+		addAPIError(&resp.Diagnostics, "Cannot dry-run kube reconcile", err)
 		return
 	}
 

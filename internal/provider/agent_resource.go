@@ -248,7 +248,7 @@ func (r *agentResource) checkCompliance(ctx context.Context, m agentModel, diags
 	if r.data.client != nil && r.data.profile.RequireHostCA {
 		ca, err := r.data.client.GetTrustedCA(ctx)
 		if err != nil {
-			diags.AddError("Cannot read the gateway's SSH CA", err.Error())
+			addAPIError(diags, "Cannot read the gateway's SSH CA", err)
 			return
 		}
 		facts.HostCAKnown = true
@@ -289,7 +289,7 @@ func (r *agentResource) Create(ctx context.Context, req resource.CreateRequest, 
 		Tags:      stringMap(plan.Tags),
 	})
 	if err != nil {
-		resp.Diagnostics.AddError("Cannot register agent", err.Error())
+		addAPIError(&resp.Diagnostics, "Cannot register agent", err)
 		return
 	}
 	plan.ID = types.StringValue(reg.MachineID)
@@ -315,13 +315,15 @@ func (r *agentResource) Read(ctx context.Context, req resource.ReadRequest, resp
 		return
 	}
 
-	machine, err := r.data.client.GetMachine(ctx, state.ID.ValueString())
+	machine, err := readRetryValue(ctx, func(ctx context.Context) (*sdk.Machine, error) {
+		return r.data.client.GetMachine(ctx, state.ID.ValueString())
+	})
 	if isNotFound(err) {
 		resp.State.RemoveResource(ctx)
 		return
 	}
 	if err != nil {
-		resp.Diagnostics.AddError("Cannot read agent", err.Error())
+		addAPIError(&resp.Diagnostics, "Cannot read agent", err)
 		return
 	}
 	state.Name = types.StringValue(machine.Name)
@@ -378,7 +380,7 @@ func (r *agentResource) Update(ctx context.Context, req resource.UpdateRequest, 
 		Tags:     &tags,
 	})
 	if err != nil {
-		resp.Diagnostics.AddError("Cannot update agent", err.Error())
+		addAPIError(&resp.Diagnostics, "Cannot update agent", err)
 		return
 	}
 
@@ -408,7 +410,7 @@ func (r *agentResource) Delete(ctx context.Context, req resource.DeleteRequest, 
 	}
 	err := r.data.client.DeleteMachine(ctx, state.ID.ValueString(), false)
 	if err != nil && !isNotFound(err) {
-		resp.Diagnostics.AddError("Cannot delete agent", err.Error())
+		addAPIError(&resp.Diagnostics, "Cannot delete agent", err)
 	}
 }
 
@@ -421,19 +423,19 @@ func (r *agentResource) archive(ctx context.Context, state agentModel, diags *di
 		return
 	}
 	if err != nil {
-		diags.AddError("Cannot read agent before archiving", err.Error())
+		addAPIError(diags, "Cannot read agent before archiving", err)
 		return
 	}
 
 	archivedName := state.Name.ValueString() + "-archived-" + id
 	_, err = r.data.client.UpdateMachine(ctx, id, sdk.UpdateMachineRequest{Name: &archivedName})
 	if err != nil {
-		diags.AddError("Cannot rename agent before archiving", err.Error())
+		addAPIError(diags, "Cannot rename agent before archiving", err)
 		return
 	}
 	err = r.data.client.DeleteMachine(ctx, id, true)
 	if err != nil && !isNotFound(err) {
-		diags.AddError("Cannot archive agent", err.Error())
+		addAPIError(diags, "Cannot archive agent", err)
 		return
 	}
 
@@ -448,7 +450,7 @@ func (r *agentResource) archive(ctx context.Context, state agentModel, diags *di
 		return
 	}
 	if err != nil {
-		diags.AddError("Cannot read archived agent's identity", err.Error())
+		addAPIError(diags, "Cannot read archived agent's identity", err)
 		return
 	}
 	if agentUser.Username != state.Name.ValueString() || !strings.HasSuffix(agentUser.Email, "@agent.orion-belt") {
@@ -456,7 +458,7 @@ func (r *agentResource) archive(ctx context.Context, state agentModel, diags *di
 	}
 	err = r.data.client.DeleteUser(ctx, machine.AgentID)
 	if err != nil && !isNotFound(err) {
-		diags.AddError("Cannot remove archived agent's identity", err.Error())
+		addAPIError(diags, "Cannot remove archived agent's identity", err)
 	}
 }
 

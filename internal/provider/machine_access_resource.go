@@ -159,7 +159,7 @@ func (r *machineAccessResource) Create(ctx context.Context, req resource.CreateR
 	}
 	plan.ID = plan.MachineID
 	if err := r.refresh(ctx, &plan); err != nil {
-		resp.Diagnostics.AddError("Cannot list machine permissions", err.Error())
+		addAPIError(&resp.Diagnostics, "Cannot list machine permissions", err)
 	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, plan)...)
 	resp.Diagnostics.Append(resp.Identity.Set(ctx, machineAccessIdentityModel{MachineID: plan.MachineID})...)
@@ -180,7 +180,7 @@ func (r *machineAccessResource) Read(ctx context.Context, req resource.ReadReque
 		return
 	}
 	if err != nil {
-		resp.Diagnostics.AddError("Cannot list machine permissions", err.Error())
+		addAPIError(&resp.Diagnostics, "Cannot list machine permissions", err)
 		return
 	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, state)...)
@@ -201,7 +201,7 @@ func (r *machineAccessResource) Update(ctx context.Context, req resource.UpdateR
 		return
 	}
 	if err := r.refresh(ctx, &plan); err != nil {
-		resp.Diagnostics.AddError("Cannot list machine permissions", err.Error())
+		addAPIError(&resp.Diagnostics, "Cannot list machine permissions", err)
 	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, plan)...)
 	resp.Diagnostics.Append(resp.Identity.Set(ctx, machineAccessIdentityModel{MachineID: plan.MachineID})...)
@@ -248,7 +248,7 @@ func (r *machineAccessResource) apply(ctx context.Context, want machineAccessMod
 	machineID := want.MachineID.ValueString()
 	current, err := r.data.client.GetMachinePermissions(ctx, machineID)
 	if err != nil {
-		diags.AddError("Cannot list machine permissions", err.Error())
+		addAPIError(diags, "Cannot list machine permissions", err)
 		return
 	}
 	byKey := map[string]sdk.Permission{}
@@ -342,7 +342,7 @@ func (r *machineAccessResource) bulkCreate(ctx context.Context, machineID string
 			continue
 		}
 		if err != nil {
-			diags.AddError("Cannot bulk-grant permissions", err.Error())
+			addAPIError(diags, "Cannot bulk-grant permissions", err)
 			continue
 		}
 		for _, f := range result.Failed {
@@ -373,7 +373,7 @@ func (r *machineAccessResource) bulkRevoke(ctx context.Context, ids []string, me
 		return
 	}
 	if err != nil {
-		diags.AddError("Cannot bulk-revoke permissions", err.Error())
+		addAPIError(diags, "Cannot bulk-revoke permissions", err)
 		return
 	}
 	for _, f := range result.Failed {
@@ -414,7 +414,9 @@ func (r *machineAccessResource) updateGrant(ctx context.Context, permID string, 
 // order of the prior list so a plan only shows real changes; grants Terraform
 // does not know about are appended, sorted, so they show up as drift.
 func (r *machineAccessResource) refresh(ctx context.Context, m *machineAccessModel) error {
-	perms, err := r.data.client.GetMachinePermissions(ctx, m.MachineID.ValueString())
+	perms, err := readRetryValue(ctx, func(ctx context.Context) ([]sdk.Permission, error) {
+		return r.data.client.GetMachinePermissions(ctx, m.MachineID.ValueString())
+	})
 	if err != nil {
 		return err
 	}

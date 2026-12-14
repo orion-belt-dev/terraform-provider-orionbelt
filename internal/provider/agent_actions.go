@@ -85,7 +85,7 @@ func (a *agentDrainAction) Invoke(ctx context.Context, req action.InvokeRequest,
 	}
 
 	if _, err := a.data.client.SendAgentCommand(ctx, cfg.MachineID.ValueString(), cmd); err != nil {
-		resp.Diagnostics.AddError("Cannot drain agent", err.Error())
+		addAPIError(&resp.Diagnostics, "Cannot drain agent", err)
 	}
 }
 
@@ -131,7 +131,7 @@ func (a *agentUndrainAction) Invoke(ctx context.Context, req action.InvokeReques
 		return
 	}
 	if _, err := a.data.client.SendAgentCommand(ctx, cfg.MachineID.ValueString(), "orion:undrain"); err != nil {
-		resp.Diagnostics.AddError("Cannot undrain agent", err.Error())
+		addAPIError(&resp.Diagnostics, "Cannot undrain agent", err)
 	}
 }
 
@@ -177,7 +177,7 @@ func (a *agentReloadAction) Invoke(ctx context.Context, req action.InvokeRequest
 		return
 	}
 	if _, err := a.data.client.SendAgentCommand(ctx, cfg.MachineID.ValueString(), "orion:reload"); err != nil {
-		resp.Diagnostics.AddError("Cannot reload agent", err.Error())
+		addAPIError(&resp.Diagnostics, "Cannot reload agent", err)
 	}
 }
 
@@ -253,6 +253,6 @@ func (a *agentUpdateAction) Invoke(ctx context.Context, req action.InvokeRequest
 	cmd := strings.Join(parts, " ")
 
 	if _, err := a.data.client.SendAgentCommand(ctx, cfg.MachineID.ValueString(), cmd); err != nil {
-		resp.Diagnostics.AddError("Cannot update agent", err.Error())
+		addAPIError(&resp.Diagnostics, "Cannot update agent", err)
 	}
 }

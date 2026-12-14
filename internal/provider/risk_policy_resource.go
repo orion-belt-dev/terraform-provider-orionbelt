@@ -198,7 +198,7 @@ func (r *riskPolicyResource) put(ctx context.Context, plan riskPolicyModel, stat
 	}
 	saved, err := r.data.client.PutRiskPolicy(ctx, policy)
 	if err != nil {
-		diags.AddError("Cannot save risk policy", err.Error())
+		addAPIError(diags, "Cannot save risk policy", err)
 		return
 	}
 	diags.Append(state.Set(ctx, fromRiskPolicy(saved))...)
@@ -208,9 +208,11 @@ func (r *riskPolicyResource) Read(ctx context.Context, _ resource.ReadRequest, r
 	if !requireClient(r.data, &resp.Diagnostics) {
 		return
 	}
-	policy, err := r.data.client.GetRiskPolicy(ctx)
+	policy, err := readRetryValue(ctx, func(ctx context.Context) (*sdk.RiskPolicy, error) {
+		return r.data.client.GetRiskPolicy(ctx)
+	})
 	if err != nil {
-		resp.Diagnostics.AddError("Cannot read risk policy", err.Error())
+		addAPIError(&resp.Diagnostics, "Cannot read risk policy", err)
 		return
 	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, fromRiskPolicy(policy))...)
@@ -221,7 +223,7 @@ func (r *riskPolicyResource) Delete(ctx context.Context, _ resource.DeleteReques
 		return
 	}
 	if _, err := r.data.client.PutRiskPolicy(ctx, sdk.RiskPolicy{}); err != nil {
-		resp.Diagnostics.AddError("Cannot reset risk policy", err.Error())
+		addAPIError(&resp.Diagnostics, "Cannot reset risk policy", err)
 	}
 }
 

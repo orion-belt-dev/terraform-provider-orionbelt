@@ -7,6 +7,8 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/datasource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/types"
+
+	"github.com/orion-belt-dev/orion-belt/pkg/sdk"
 )
 
 var _ datasource.DataSourceWithConfigure = (*gatewayDataSource)(nil)
@@ -54,14 +56,18 @@ func (d *gatewayDataSource) Read(ctx context.Context, _ datasource.ReadRequest, 
 	if !requireClient(d.data, &resp.Diagnostics) {
 		return
 	}
-	info, err := d.data.client.GetGatewayInfo(ctx)
+	info, err := readRetryValue(ctx, func(ctx context.Context) (*sdk.GatewayInfo, error) {
+		return d.data.client.GetGatewayInfo(ctx)
+	})
 	if err != nil {
-		resp.Diagnostics.AddError("Cannot read gateway info", err.Error())
+		addAPIError(&resp.Diagnostics, "Cannot read gateway info", err)
 		return
 	}
-	ca, err := d.data.client.GetTrustedCA(ctx)
+	ca, err := readRetryValue(ctx, func(ctx context.Context) (*sdk.TrustedCA, error) {
+		return d.data.client.GetTrustedCA(ctx)
+	})
 	if err != nil {
-		resp.Diagnostics.AddError("Cannot read SSH CA", err.Error())
+		addAPIError(&resp.Diagnostics, "Cannot read SSH CA", err)
 		return
 	}
 

@@ -173,7 +173,7 @@ func (p *orionBeltProvider) Configure(ctx context.Context, req provider.Configur
 		sdk.WithUserAgent("terraform-provider-orionbelt/"+p.version),
 	)
 	if err != nil {
-		resp.Diagnostics.AddError("Cannot create Orion Belt client", err.Error())
+		addAPIError(&resp.Diagnostics, "Cannot create Orion Belt client", err)
 		return
 	}
 
