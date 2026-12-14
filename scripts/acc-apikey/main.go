@@ -43,6 +43,5 @@ func run(url, keyPath, outPath string) error {
 	if err != nil {
 		return err
 	}
-	// The operator names the output path on the command line.
-	return os.WriteFile(filepath.Clean(outPath), []byte(res.APIKey), 0o600) //nolint:gosec
+	return os.WriteFile(filepath.Clean(outPath), []byte(res.APIKey), 0o600) //nolint:gosec // operator names the output path
 }
