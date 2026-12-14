@@ -1,0 +1,49 @@
+# Security policy
+
+This Terraform/OpenTofu provider talks to an Orion Belt gateway with
+admin credentials, so we treat security reports as a high priority.
+
+## Supported versions
+
+Security fixes go into the latest minor release and are shipped as a new
+patch release. Older releases do not get backports; upgrade to the latest
+release to receive fixes.
+
+## Reporting a vulnerability
+
+Do not open a public issue, pull request or discussion for a security problem.
+
+Report it privately through either channel:
+
+- GitHub: [report a vulnerability](https://github.com/orion-belt-dev/terraform-provider-orionbelt/security/advisories/new)
+  (preferred; keeps the discussion and the fix in one private advisory).
+- Email: [maintainers@orion-belt.dev](mailto:maintainers@orion-belt.dev).
+
+Please include:
+
+- the affected provider version or commit;
+- the Orion Belt gateway version you were talking to, when relevant;
+- steps to reproduce or a proof of concept, and the impact you observed.
+
+## What to expect
+
+- We acknowledge your report within 3 working days.
+- We confirm or rule out the issue, and share our assessment, within 10
+  working days.
+- Once a fix is released we publish a GitHub security advisory and credit
+  you, unless you prefer to stay anonymous.
+
+Please give us a reasonable chance to release a fix before disclosing
+anything publicly. We aim to ship fixes for confirmed issues within 90 days.
+
+## Scope
+
+In scope: the code in the repository and the release artifacts built from
+it (provider binaries, checksums, signatures, attestations, and the
+`orionbelt-evidence` tool).
+
+Out of scope: vulnerabilities in third-party dependencies that are not
+reachable from the provider (report those upstream), issues that need an
+already compromised Terraform state or workstation, and bugs that only
+affect the Orion Belt gateway itself (report those in
+[orion-belt](https://github.com/orion-belt-dev/orion-belt/security/advisories/new)).

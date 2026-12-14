@@ -1,5 +1,9 @@
 # terraform-provider-orionbelt
 
+[![CI](https://img.shields.io/github/actions/workflow/status/orion-belt-dev/terraform-provider-orionbelt/ci.yml?branch=master&style=flat-square&label=CI)](https://github.com/orion-belt-dev/terraform-provider-orionbelt/actions)
+[![OpenSSF Scorecard](https://img.shields.io/ossf-scorecard/github.com/orion-belt-dev/terraform-provider-orionbelt?style=flat-square&label=OpenSSF%20Scorecard)](https://scorecard.dev/viewer/?uri=github.com/orion-belt-dev/terraform-provider-orionbelt)
+[![Security policy](https://img.shields.io/badge/security-policy-1f5fe0?style=flat-square)](SECURITY.md)
+
 Terraform and OpenTofu provider for the [Orion Belt](https://github.com/orion-belt-dev/orion-belt) access gateway (1.7.0 or newer). Users, grants, agents and risk policy as code, with SOC 2, ISO 27001 and PCI DSS 4.0 rules enforced by the provider.
 
 - Rules are checked at plan and again at apply. Errors cite the control.

@@ -586,6 +586,17 @@ func tunnelsMap(t *tunnelsModel) map[string]string {
 	return out
 }
 
+// validSensitivity reports whether s is a recognised machine sensitivity
+// value (low, medium, high), case-insensitive.
+func validSensitivity(s string) bool {
+	switch strings.ToLower(s) {
+	case common.SensitivityLow, common.SensitivityMedium, common.SensitivityHigh:
+		return true
+	default:
+		return false
+	}
+}
+
 // validateSensitivityTag checks that the reserved "sensitivity" tag, when
 // present, holds one of the recognised values (low, medium, high).
 func validateSensitivityTag(diags *diag.Diagnostics, tags map[string]types.String) {
@@ -593,16 +604,25 @@ func validateSensitivityTag(diags *diag.Diagnostics, tags map[string]types.Strin
 	if !ok || v.IsNull() || v.IsUnknown() {
 		return
 	}
-	switch strings.ToLower(v.ValueString()) {
-	case common.SensitivityLow, common.SensitivityMedium, common.SensitivityHigh:
-		// valid
-	default:
-		diags.AddAttributeError(
-			path.Root("tags").AtMapKey("sensitivity"),
-			"Invalid sensitivity value",
-			`The "sensitivity" tag must be one of: low, medium, high.`,
-		)
+	if validSensitivity(v.ValueString()) {
+		return
 	}
+	diags.AddAttributeError(
+		path.Root("tags").AtMapKey("sensitivity"),
+		"Invalid sensitivity value",
+		`The "sensitivity" tag must be one of: low, medium, high.`,
+	)
+}
+
+// validTunnelAddr reports whether addr is empty, "off", or a host:port with
+// a usable host and port in 1..65535.
+func validTunnelAddr(addr string) bool {
+	if addr == "" || addr == "off" {
+		return true
+	}
+	host, port, err := net.SplitHostPort(addr)
+	n, perr := strconv.Atoi(port)
+	return err == nil && host != "" && perr == nil && n >= 1 && n <= 65535 && !strings.ContainsAny(host, " \t\n\"'\\")
 }
 
 // tunnelAddrValidator checks that a tunnel address is "off" or a valid host:port.
@@ -620,17 +640,12 @@ func (tunnelAddrValidator) ValidateString(_ context.Context, req validator.Strin
 	if req.ConfigValue.IsNull() || req.ConfigValue.IsUnknown() {
 		return
 	}
-	addr := req.ConfigValue.ValueString()
-	if addr == "" || addr == "off" {
+	if validTunnelAddr(req.ConfigValue.ValueString()) {
 		return
 	}
-	host, port, err := net.SplitHostPort(addr)
-	n, perr := strconv.Atoi(port)
-	if err != nil || host == "" || perr != nil || n < 1 || n > 65535 || strings.ContainsAny(host, " \t\n\"'\\") {
-		resp.Diagnostics.AddAttributeError(
-			req.Path,
-			"Invalid tunnel address",
-			`Must be "off" or a host:port address, e.g. "win-01.lan:3389".`,
-		)
-	}
+	resp.Diagnostics.AddAttributeError(
+		req.Path,
+		"Invalid tunnel address",
+		`Must be "off" or a host:port address, e.g. "win-01.lan:3389".`,
+	)
 }
