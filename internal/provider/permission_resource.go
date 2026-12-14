@@ -10,6 +10,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/resource/identityschema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
@@ -23,10 +24,17 @@ var (
 	_ resource.ResourceWithConfigure   = (*permissionResource)(nil)
 	_ resource.ResourceWithImportState = (*permissionResource)(nil)
 	_ resource.ResourceWithModifyPlan  = (*permissionResource)(nil)
+	_ resource.ResourceWithIdentity    = (*permissionResource)(nil)
 )
 
 type permissionResource struct {
 	data *providerData
+}
+
+// permissionIdentityModel identifies a permission by its ID, which never
+// changes (grants are replaced, not updated, when the key fields change).
+type permissionIdentityModel struct {
+	ID types.String `tfsdk:"id"`
 }
 
 type permissionModel struct {
@@ -83,6 +91,14 @@ func (r *permissionResource) Schema(_ context.Context, _ resource.SchemaRequest,
 				Description: "When the grant last changed. The gateway resets it on every update.",
 				Computed:    true,
 			},
+		},
+	}
+}
+
+func (r *permissionResource) IdentitySchema(_ context.Context, _ resource.IdentitySchemaRequest, resp *resource.IdentitySchemaResponse) {
+	resp.IdentitySchema = identityschema.Schema{
+		Attributes: map[string]identityschema.Attribute{
+			"id": identityschema.StringAttribute{RequiredForImport: true},
 		},
 	}
 }
@@ -151,6 +167,7 @@ func (r *permissionResource) Create(ctx context.Context, req resource.CreateRequ
 		return
 	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, permissionToModel(perm, plan))...)
+	resp.Diagnostics.Append(resp.Identity.Set(ctx, permissionIdentityModel{ID: types.StringValue(perm.ID)})...)
 }
 
 func (r *permissionResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
@@ -177,6 +194,7 @@ func (r *permissionResource) Read(ctx context.Context, req resource.ReadRequest,
 		return
 	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, permissionToModel(perm, state))...)
+	resp.Diagnostics.Append(resp.Identity.Set(ctx, permissionIdentityModel{ID: types.StringValue(perm.ID)})...)
 }
 
 func (r *permissionResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
@@ -205,6 +223,7 @@ func (r *permissionResource) Update(ctx context.Context, req resource.UpdateRequ
 		return
 	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, permissionToModel(perm, plan))...)
+	resp.Diagnostics.Append(resp.Identity.Set(ctx, permissionIdentityModel{ID: types.StringValue(perm.ID)})...)
 }
 
 func (r *permissionResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {

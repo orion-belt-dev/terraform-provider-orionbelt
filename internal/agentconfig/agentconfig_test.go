@@ -158,6 +158,64 @@ func TestCloudInitScriptRuns(t *testing.T) {
 	}
 }
 
+func TestAgentYAMLTunnels(t *testing.T) {
+	cases := []struct {
+		name    string
+		tunnels map[string]string
+		wantRDP string
+		wantVNC string
+	}{
+		{
+			name:    "both set",
+			tunnels: map[string]string{"rdp": "win-01.lan:3389", "vnc": "192.168.1.5:5900"},
+			wantRDP: "win-01.lan:3389",
+			wantVNC: "192.168.1.5:5900",
+		},
+		{
+			name:    "rdp off vnc set",
+			tunnels: map[string]string{"rdp": "off", "vnc": "10.0.0.5:5900"},
+			wantRDP: "off",
+			wantVNC: "10.0.0.5:5900",
+		},
+		{
+			name:    "vnc off only",
+			tunnels: map[string]string{"vnc": "off"},
+			wantVNC: "off",
+		},
+		{
+			name:    "empty map omitted",
+			tunnels: map[string]string{},
+		},
+		{
+			name:    "nil omitted",
+			tunnels: nil,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			a := baseAgent()
+			a.Tunnels = tc.tunnels
+			out, err := AgentYAML(a)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var f agentFile
+			if err := yaml.Unmarshal([]byte(out), &f); err != nil {
+				t.Fatalf("output is not valid YAML: %v\n%s", err, out)
+			}
+			if tc.wantRDP != "" && f.Agent.Tunnels["rdp"] != tc.wantRDP {
+				t.Errorf("rdp = %q, want %q", f.Agent.Tunnels["rdp"], tc.wantRDP)
+			}
+			if tc.wantVNC != "" && f.Agent.Tunnels["vnc"] != tc.wantVNC {
+				t.Errorf("vnc = %q, want %q", f.Agent.Tunnels["vnc"], tc.wantVNC)
+			}
+			if tc.wantRDP == "" && tc.wantVNC == "" && len(f.Agent.Tunnels) != 0 {
+				t.Errorf("expected no tunnels, got %v", f.Agent.Tunnels)
+			}
+		})
+	}
+}
+
 func TestKnownHostsLineDefaultPort(t *testing.T) {
 	a := baseAgent()
 	a.GatewayPort = 22

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/setvalidator"
@@ -234,9 +235,10 @@ func (r *machineAccessResource) ImportState(ctx context.Context, req resource.Im
 }
 
 // apply makes the machine's grants match want: it updates grants that
-// changed, creates missing ones and revokes everything else. Revocations run
-// last so a failed grant never leaves the machine with less access than
-// before by accident.
+// changed, creates missing ones and revokes everything else. Creates and
+// revokes use the bulk API when the gateway supports it (1.5.0+), falling
+// back to single calls on 404. Revocations run last so a failed grant never
+// leaves the machine with less access than before by accident.
 func (r *machineAccessResource) apply(ctx context.Context, want machineAccessModel, diags *diag.Diagnostics) {
 	r.checkGrants(ctx, diags, want.Grants)
 	if diags.HasError() {
@@ -255,12 +257,15 @@ func (r *machineAccessResource) apply(ctx context.Context, want machineAccessMod
 	}
 
 	keep := map[string]bool{}
-	for _, g := range want.Grants {
+	var toCreate []grantModel
+	createIdx := map[string]int{} // grantKey → index in want.Grants for attribute errors
+	for i, g := range want.Grants {
 		key := grantKey(g.UserID.ValueString(), g.AccessType.ValueString())
 		keep[key] = true
 		existing, ok := byKey[key]
 		if !ok {
-			r.createGrant(ctx, machineID, g, diags)
+			createIdx[key] = i
+			toCreate = append(toCreate, g)
 			continue
 		}
 		if !grantMatches(ctx, existing, g) {
@@ -270,15 +275,112 @@ func (r *machineAccessResource) apply(ctx context.Context, want machineAccessMod
 	if diags.HasError() {
 		return
 	}
+	r.bulkCreate(ctx, machineID, toCreate, createIdx, diags)
+	if diags.HasError() {
+		return
+	}
 
+	var revokeIDs []string
+	revokeMeta := map[string]sdk.Permission{}
 	for key, p := range byKey {
 		if keep[key] {
 			continue
 		}
-		if err := r.data.client.RevokePermission(ctx, p.ID); err != nil && !isNotFound(err) {
-			diags.AddError("Cannot revoke permission",
-				fmt.Sprintf("permission %s (user %s, %s): %v", p.ID, p.UserID, p.AccessType, err))
+		revokeIDs = append(revokeIDs, p.ID)
+		revokeMeta[p.ID] = p
+	}
+	r.bulkRevoke(ctx, revokeIDs, revokeMeta, diags)
+}
+
+// bulkCreate groups new grants by (access_type, remote_users, expires_at) and
+// sends one BulkGrantPermissions call per group. A 404 means the gateway is
+// older than 1.5.0, so each grant is created individually.
+func (r *machineAccessResource) bulkCreate(ctx context.Context, machineID string, grants []grantModel, createIdx map[string]int, diags *diag.Diagnostics) {
+	if len(grants) == 0 {
+		return
+	}
+	type groupKey struct {
+		accessType string
+		users      string
+		expires    string
+	}
+	groups := map[groupKey][]grantModel{}
+	groupUsers := map[groupKey][]string{}
+	for _, g := range grants {
+		users, d := setStrings(ctx, g.RemoteUsers)
+		diags.Append(d...)
+		if d.HasError() {
+			return
 		}
+		sorted := slices.Clone(users)
+		sort.Strings(sorted)
+		gk := groupKey{
+			accessType: g.AccessType.ValueString(),
+			users:      strings.Join(sorted, ","),
+			expires:    expiryRequestValue(g.ExpiresAt),
+		}
+		groups[gk] = append(groups[gk], g)
+		groupUsers[gk] = users
+	}
+
+	for gk, members := range groups {
+		userIDs := make([]string, 0, len(members))
+		for _, g := range members {
+			userIDs = append(userIDs, g.UserID.ValueString())
+		}
+		result, err := r.data.client.BulkGrantPermissions(ctx, sdk.BulkGrantRequest{
+			UserIDs:     userIDs,
+			MachineIDs:  []string{machineID},
+			AccessType:  gk.accessType,
+			RemoteUsers: groupUsers[gk],
+			ExpiresAt:   gk.expires,
+		})
+		if isNotFound(err) {
+			for _, g := range members {
+				r.createGrant(ctx, machineID, g, diags)
+			}
+			continue
+		}
+		if err != nil {
+			diags.AddError("Cannot bulk-grant permissions", err.Error())
+			continue
+		}
+		for _, f := range result.Failed {
+			key := grantKey(f.UserID, gk.accessType)
+			at := path.Root("grant")
+			if i, ok := createIdx[key]; ok {
+				at = at.AtListIndex(i)
+			}
+			diags.AddAttributeError(at, "Cannot grant permission",
+				fmt.Sprintf("user %s, %s: %s", f.UserID, gk.accessType, f.Error))
+		}
+	}
+}
+
+func (r *machineAccessResource) bulkRevoke(ctx context.Context, ids []string, meta map[string]sdk.Permission, diags *diag.Diagnostics) {
+	if len(ids) == 0 {
+		return
+	}
+	result, err := r.data.client.BulkRevokePermissions(ctx, ids)
+	if isNotFound(err) {
+		for _, id := range ids {
+			p := meta[id]
+			if err := r.data.client.RevokePermission(ctx, id); err != nil && !isNotFound(err) {
+				diags.AddError("Cannot revoke permission",
+					fmt.Sprintf("permission %s (user %s, %s): %v", id, p.UserID, p.AccessType, err))
+			}
+		}
+		return
+	}
+	if err != nil {
+		diags.AddError("Cannot bulk-revoke permissions", err.Error())
+		return
+	}
+	for _, f := range result.Failed {
+		id := f.PermissionID
+		p := meta[id]
+		diags.AddError("Cannot revoke permission",
+			fmt.Sprintf("permission %s (user %s, %s): %s", id, p.UserID, p.AccessType, f.Error))
 	}
 }
 

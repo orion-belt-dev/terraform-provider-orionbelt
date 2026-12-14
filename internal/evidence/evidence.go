@@ -28,19 +28,27 @@ type Source struct {
 	RunURL     string `json:"run_url"`
 }
 
+// GatewayReport is a downloaded gateway compliance report with its SHA-256
+// fingerprint, so the evidence document links back to the original artefact.
+type GatewayReport struct {
+	Name   string `json:"name"`
+	SHA256 string `json:"sha256"`
+}
+
 type Report struct {
-	Schema        string         `json:"schema"`
-	GeneratedAt   string         `json:"generated_at"`
-	Source        Source         `json:"source"`
-	Plan          PlanInfo       `json:"plan"`
-	Frameworks    []string       `json:"frameworks"`
-	Guardrails    []Guardrail    `json:"guardrails"`
-	Controls      []Control      `json:"controls"`
-	AccessReviews []AccessReview `json:"access_reviews"`
-	Drift         []Change       `json:"drift"`
-	Pending       []Change       `json:"pending_changes"`
-	Compliant     bool           `json:"compliant"`
-	Reasons       []string       `json:"reasons"`
+	Schema         string          `json:"schema"`
+	GeneratedAt    string          `json:"generated_at"`
+	Source         Source          `json:"source"`
+	Plan           PlanInfo        `json:"plan"`
+	Frameworks     []string        `json:"frameworks"`
+	Guardrails     []Guardrail     `json:"guardrails"`
+	Controls       []Control       `json:"controls"`
+	AccessReviews  []AccessReview  `json:"access_reviews"`
+	GatewayReports []GatewayReport `json:"gateway_reports,omitempty"`
+	Drift          []Change        `json:"drift"`
+	Pending        []Change        `json:"pending_changes"`
+	Compliant      bool            `json:"compliant"`
+	Reasons        []string        `json:"reasons"`
 }
 
 type PlanInfo struct {
@@ -63,13 +71,14 @@ type Control struct {
 }
 
 type AccessReview struct {
-	Address     string        `json:"address"`
-	Status      string        `json:"status"`
-	MachineIDs  []string      `json:"machine_ids"`
-	GeneratedAt string        `json:"generated_at,omitempty"`
-	Compliant   bool          `json:"compliant"`
-	Entries     []AccessEntry `json:"entries"`
-	Findings    []Finding     `json:"findings"`
+	Address      string        `json:"address"`
+	Status       string        `json:"status"`
+	MachineIDs   []string      `json:"machine_ids"`
+	GeneratedAt  string        `json:"generated_at,omitempty"`
+	Compliant    bool          `json:"compliant"`
+	AnomalyCount int           `json:"anomaly_count,omitempty"`
+	Entries      []AccessEntry `json:"entries"`
+	Findings     []Finding     `json:"findings"`
 }
 
 type AccessEntry struct {
@@ -138,11 +147,12 @@ type profileValues struct {
 }
 
 type reviewValues struct {
-	MachineIDs  []string      `json:"machine_ids"`
-	GeneratedAt string        `json:"generated_at"`
-	Compliant   bool          `json:"compliant"`
-	Entries     []AccessEntry `json:"entries"`
-	Findings    []Finding     `json:"findings"`
+	MachineIDs   []string      `json:"machine_ids"`
+	GeneratedAt  string        `json:"generated_at"`
+	Compliant    bool          `json:"compliant"`
+	AnomalyCount int           `json:"anomaly_count"`
+	Entries      []AccessEntry `json:"entries"`
+	Findings     []Finding     `json:"findings"`
 }
 
 // Build reads a JSON plan and produces the evidence report.
@@ -199,13 +209,14 @@ func Build(planJSON []byte, src Source, now time.Time) (Report, error) {
 				return Report{}, fmt.Errorf("%s: %w", res.Address, err)
 			}
 			r.AccessReviews = append(r.AccessReviews, AccessReview{
-				Address:     res.Address,
-				Status:      "evaluated",
-				MachineIDs:  nonNil(v.MachineIDs),
-				GeneratedAt: v.GeneratedAt,
-				Compliant:   v.Compliant,
-				Entries:     nonNil(v.Entries),
-				Findings:    nonNil(v.Findings),
+				Address:      res.Address,
+				Status:       "evaluated",
+				MachineIDs:   nonNil(v.MachineIDs),
+				GeneratedAt:  v.GeneratedAt,
+				Compliant:    v.Compliant,
+				AnomalyCount: v.AnomalyCount,
+				Entries:      nonNil(v.Entries),
+				Findings:     nonNil(v.Findings),
 			})
 		}
 	}
