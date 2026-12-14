@@ -38,12 +38,12 @@ anything publicly. We aim to ship fixes for confirmed issues within 90 days.
 
 ## Scope
 
-In scope: the code in this repository and the release artifacts built from
+In scope: the code in the repository and the release artifacts built from
 it (provider binaries, checksums, signatures, attestations, and the
 `orionbelt-evidence` tool).
 
 Out of scope: vulnerabilities in third-party dependencies that are not
-reachable from this provider (report those upstream), issues that need an
+reachable from the provider (report those upstream), issues that need an
 already compromised Terraform state or workstation, and bugs that only
 affect the Orion Belt gateway itself (report those in
 [orion-belt](https://github.com/orion-belt-dev/orion-belt/security/advisories/new)).
