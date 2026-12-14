@@ -7,7 +7,9 @@ import (
 	"os"
 	"time"
 
+	"github.com/hashicorp/terraform-plugin-framework/action"
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
+	"github.com/hashicorp/terraform-plugin-framework/ephemeral"
 	"github.com/hashicorp/terraform-plugin-framework/list"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/provider"
@@ -21,8 +23,10 @@ import (
 )
 
 var (
-	_ provider.Provider                  = (*orionBeltProvider)(nil)
-	_ provider.ProviderWithListResources = (*orionBeltProvider)(nil)
+	_ provider.Provider                       = (*orionBeltProvider)(nil)
+	_ provider.ProviderWithListResources      = (*orionBeltProvider)(nil)
+	_ provider.ProviderWithEphemeralResources = (*orionBeltProvider)(nil)
+	_ provider.ProviderWithActions            = (*orionBeltProvider)(nil)
 )
 
 type orionBeltProvider struct {
@@ -130,9 +134,12 @@ func (p *orionBeltProvider) Configure(ctx context.Context, req provider.Configur
 	if cfg.URL.IsUnknown() || cfg.APIKey.IsUnknown() || cfg.CACertPEM.IsUnknown() || cfg.Timeout.IsUnknown() || cfg.InsecureHTTP.IsUnknown() {
 		// Values come from resources not created yet; resources will
 		// report the missing client if they need it during this plan.
-		resp.DataSourceData = &providerData{profile: profile}
-		resp.ResourceData = &providerData{profile: profile}
-		resp.ListResourceData = &providerData{profile: profile}
+		pd := &providerData{profile: profile}
+		resp.DataSourceData = pd
+		resp.ResourceData = pd
+		resp.ListResourceData = pd
+		resp.EphemeralResourceData = pd
+		resp.ActionData = pd
 		return
 	}
 	if url == "" {
@@ -174,6 +181,8 @@ func (p *orionBeltProvider) Configure(ctx context.Context, req provider.Configur
 	resp.DataSourceData = data
 	resp.ResourceData = data
 	resp.ListResourceData = data
+	resp.EphemeralResourceData = data
+	resp.ActionData = data
 }
 
 // buildProfile reads the compliance block. Every value must be known when
@@ -224,6 +233,26 @@ func (p *orionBeltProvider) Resources(_ context.Context) []func() resource.Resou
 		newMachineAccessResource,
 		newAgentResource,
 		newRiskPolicyResource,
+		newPluginResource,
+		newTicketPolicyResource,
+		newNotificationPolicyResource,
+		newNotificationTemplateResource,
+		newAPIKeyResource,
+	}
+}
+
+func (p *orionBeltProvider) EphemeralResources(_ context.Context) []func() ephemeral.EphemeralResource {
+	return []func() ephemeral.EphemeralResource{
+		newAPIKeyEphemeral,
+	}
+}
+
+func (p *orionBeltProvider) Actions(_ context.Context) []func() action.Action {
+	return []func() action.Action{
+		newAgentDrainAction,
+		newAgentUndrainAction,
+		newAgentReloadAction,
+		newAgentUpdateAction,
 	}
 }
 
@@ -231,6 +260,8 @@ func (p *orionBeltProvider) ListResources(_ context.Context) []func() list.ListR
 	return []func() list.ListResource{
 		newUserListResource,
 		newMachineAccessListResource,
+		newPermissionListResource,
+		newAgentListResource,
 	}
 }
 
@@ -243,6 +274,9 @@ func (p *orionBeltProvider) DataSources(_ context.Context) []func() datasource.D
 		newUsersDataSource,
 		newAccessReviewDataSource,
 		newComplianceProfileDataSource,
+		newAccessExplainDataSource,
+		newKubeReconcileDataSource,
+		newAgentStatusDataSource,
 	}
 }
 

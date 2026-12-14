@@ -70,16 +70,27 @@ resource "orionbelt_machine_access" "web" {
 | --- | --- |
 | `orionbelt_user` | User account. |
 | `orionbelt_permission` | One standing grant. |
-| `orionbelt_machine_access` | All grants on one machine. Unknown grants are revoked. |
-| `orionbelt_agent` | Registers an agent by public key; renders `agent_yaml` and `cloud_init`. Archived on destroy. |
+| `orionbelt_machine_access` | All grants on one machine. Unknown grants are revoked. Uses the bulk grant/revoke API when available. |
+| `orionbelt_agent` | Registers an agent by public key; renders `agent_yaml` and `cloud_init`. Optional `tunnels` for RDP/VNC. Archived on destroy. |
 | `orionbelt_risk_policy` | Access request auto-approval and escalation. |
+| `orionbelt_ticket_policy` | Whether access requests must name a change ticket. |
+| `orionbelt_notification_policy` | Channels users may enable and events that are mandatory. |
+| `orionbelt_notification_template` | Admin copy for one notification event. |
+| `orionbelt_plugin` | Enable and configure a gateway plugin (SIEM, chat, ticketing). Secret config is write-only. |
+| `orionbelt_api_key` | Long-lived API key. The secret is write-only and never stored in state. |
+| `ephemeral.orionbelt_api_key` | Short-lived key for one run; revoked on close. |
 | `data.orionbelt_gateway` | Gateway info and SSH CA keys. |
 | `data.orionbelt_machine`, `data.orionbelt_user` | Lookups by name. |
 | `data.orionbelt_machines`, `data.orionbelt_users` | Filtered lists for `for_each`: by name prefix, tags, active, or role. |
-| `data.orionbelt_access_review` | Effective access and compliance findings. |
+| `data.orionbelt_access_review` | Effective access, compliance findings, and anomaly flags. |
+| `data.orionbelt_access_explain` | Why access is allowed or denied, for `check` blocks. |
+| `data.orionbelt_kube_reconcile` | Dry-run Kubernetes RoleBinding drift for a machine. |
+| `data.orionbelt_agent_status` | Whether a registered agent is currently connected. |
 | `data.orionbelt_compliance_profile` | Rules in force and their controls. |
 
-To bring an existing gateway under Terraform, `terraform query` (Terraform 1.14+) finds users and machines with the `orionbelt_user` and `orionbelt_machine_access` list resources and writes import blocks for them. Both resources can also be imported by identity (`id` and `machine_id`).
+Terraform 1.14+ actions (not OpenTofu): `orionbelt_agent_drain`, `orionbelt_agent_undrain`, `orionbelt_agent_reload`, `orionbelt_agent_update`.
+
+To bring an existing gateway under Terraform, `terraform query` (Terraform 1.14+) finds users, machines, permissions and agents with the matching list resources and writes import blocks for them. Resources can also be imported by identity.
 
 ## Compliance
 

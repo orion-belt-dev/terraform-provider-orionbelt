@@ -72,14 +72,19 @@ jobs:
           fi
 
       - name: Build evidence
+        env:
+          ORIONBELT_URL: ${{ vars.ORIONBELT_URL }}
+          ORIONBELT_API_KEY: ${{ secrets.ORIONBELT_API_KEY }}
         run: |
           set -eu
           terraform show -json tfplan > plan.json
-          env -i PATH="$PATH" orionbelt-evidence \
+          orionbelt-evidence \
             -plan plan.json \
             -repository "$GITHUB_REPOSITORY" \
             -commit "$GITHUB_SHA" \
-            -run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > evidence.json
+            -run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            -url "$ORIONBELT_URL" \
+            -gateway-reports > evidence.json
 
       - name: Remove plan files
         if: always()

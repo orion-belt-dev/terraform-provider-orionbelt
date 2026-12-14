@@ -2,7 +2,9 @@ package provider
 
 import (
 	"context"
+	"net"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
@@ -10,6 +12,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/resource/identityschema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/booldefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64default"
@@ -20,6 +23,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"golang.org/x/crypto/ssh"
 
+	"github.com/orion-belt-dev/orion-belt/pkg/common"
 	"github.com/orion-belt-dev/orion-belt/pkg/sdk"
 
 	"github.com/orion-belt-dev/terraform-provider-orionbelt/internal/agentconfig"
@@ -30,10 +34,17 @@ var (
 	_ resource.ResourceWithConfigure   = (*agentResource)(nil)
 	_ resource.ResourceWithImportState = (*agentResource)(nil)
 	_ resource.ResourceWithModifyPlan  = (*agentResource)(nil)
+	_ resource.ResourceWithIdentity    = (*agentResource)(nil)
 )
 
 type agentResource struct {
 	data *providerData
+}
+
+// agentIdentityModel identifies an agent by its machine ID, which never
+// changes (name and key changes replace the agent).
+type agentIdentityModel struct {
+	ID types.String `tfsdk:"id"`
 }
 
 type agentModel struct {
@@ -53,6 +64,13 @@ type agentModel struct {
 	HostCAPublicKey   types.String            `tfsdk:"host_ca_public_key"`
 	AgentYAML         types.String            `tfsdk:"agent_yaml"`
 	CloudInit         types.String            `tfsdk:"cloud_init"`
+	Tunnels           *tunnelsModel           `tfsdk:"tunnels"`
+}
+
+// tunnelsModel holds the optional RDP and VNC relay addresses for a host agent.
+type tunnelsModel struct {
+	RDP types.String `tfsdk:"rdp"`
+	VNC types.String `tfsdk:"vnc"`
 }
 
 var agentNamePattern = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
@@ -101,6 +119,8 @@ func (r *agentResource) Schema(_ context.Context, _ resource.SchemaRequest, resp
 			"tags": schema.MapAttribute{
 				ElementType: types.StringType,
 				Optional:    true,
+				Description: `Arbitrary key/value labels attached to the machine. ` +
+					`The "sensitivity" key is validated: its value must be one of low, medium, or high (case-insensitive).`,
 			},
 			"public_key": schema.StringAttribute{
 				Description:   "Agent's SSH public key in authorized_keys format. Changing it replaces the agent.",
@@ -161,6 +181,32 @@ func (r *agentResource) Schema(_ context.Context, _ resource.SchemaRequest, resp
 				Sensitive: true,
 			},
 		},
+		Blocks: map[string]schema.Block{
+			"tunnels": schema.SingleNestedBlock{
+				Description: "Override where the agent relays RDP and VNC connections. " +
+					`Each value is either "off" to refuse the protocol, or a host:port address to relay to.`,
+				Attributes: map[string]schema.Attribute{
+					"rdp": schema.StringAttribute{
+						Description: `RDP relay address (host:port) or "off". Unset keeps the agent default.`,
+						Optional:    true,
+						Validators:  []validator.String{tunnelAddrValidator{}},
+					},
+					"vnc": schema.StringAttribute{
+						Description: `VNC relay address (host:port) or "off". Unset keeps the agent default.`,
+						Optional:    true,
+						Validators:  []validator.String{tunnelAddrValidator{}},
+					},
+				},
+			},
+		},
+	}
+}
+
+func (r *agentResource) IdentitySchema(_ context.Context, _ resource.IdentitySchemaRequest, resp *resource.IdentitySchemaResponse) {
+	resp.IdentitySchema = identityschema.Schema{
+		Attributes: map[string]identityschema.Attribute{
+			"id": identityschema.StringAttribute{RequiredForImport: true},
+		},
 	}
 }
 
@@ -183,6 +229,7 @@ func (r *agentResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanR
 	if !plan.GatewayHostKey.IsNull() && !plan.GatewayHostKey.IsUnknown() {
 		validateKeyAt(&resp.Diagnostics, path.Root("gateway_host_key"), plan.GatewayHostKey.ValueString())
 	}
+	validateSensitivityTag(&resp.Diagnostics, plan.Tags)
 
 	if plan.ArchiveOnDestroy.IsUnknown() || plan.GatewayHostKey.IsUnknown() {
 		return
@@ -255,6 +302,7 @@ func (r *agentResource) Create(ctx context.Context, req resource.CreateRequest, 
 
 	r.render(&plan, &resp.Diagnostics)
 	resp.Diagnostics.Append(resp.State.Set(ctx, plan)...)
+	resp.Diagnostics.Append(resp.Identity.Set(ctx, agentIdentityModel{ID: plan.ID})...)
 }
 
 func (r *agentResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
@@ -285,6 +333,7 @@ func (r *agentResource) Read(ctx context.Context, req resource.ReadRequest, resp
 		state.Tags = stringMapValue(machine.Tags)
 	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, state)...)
+	resp.Diagnostics.Append(resp.Identity.Set(ctx, agentIdentityModel{ID: state.ID})...)
 }
 
 func (r *agentResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
@@ -335,6 +384,7 @@ func (r *agentResource) Update(ctx context.Context, req resource.UpdateRequest, 
 
 	r.render(&plan, &resp.Diagnostics)
 	resp.Diagnostics.Append(resp.State.Set(ctx, plan)...)
+	resp.Diagnostics.Append(resp.Identity.Set(ctx, agentIdentityModel{ID: plan.ID})...)
 }
 
 func (r *agentResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {
@@ -451,6 +501,7 @@ func (r *agentResource) render(m *agentModel, diags *diag.Diagnostics) {
 		HostCertificate: m.HostCertificate.ValueString(),
 		HostCAPublicKey: m.HostCAPublicKey.ValueString(),
 		GatewayHostKey:  m.GatewayHostKey.ValueString(),
+		Tunnels:         tunnelsMap(m.Tunnels),
 	}
 
 	agentYAML, err := agentconfig.AgentYAML(a)
@@ -515,4 +566,71 @@ func replaceUnlessImported() planmodifier.String {
 		"Changing the key replaces the agent.",
 		"Changing the key replaces the agent.",
 	)
+}
+
+// tunnelsMap converts the optional tunnels block into the map agentconfig needs.
+func tunnelsMap(t *tunnelsModel) map[string]string {
+	if t == nil {
+		return nil
+	}
+	out := map[string]string{}
+	if !t.RDP.IsNull() && !t.RDP.IsUnknown() {
+		out[common.AccessTypeRDP] = t.RDP.ValueString()
+	}
+	if !t.VNC.IsNull() && !t.VNC.IsUnknown() {
+		out[common.AccessTypeVNC] = t.VNC.ValueString()
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+// validateSensitivityTag checks that the reserved "sensitivity" tag, when
+// present, holds one of the recognised values (low, medium, high).
+func validateSensitivityTag(diags *diag.Diagnostics, tags map[string]types.String) {
+	v, ok := tags["sensitivity"]
+	if !ok || v.IsNull() || v.IsUnknown() {
+		return
+	}
+	switch strings.ToLower(v.ValueString()) {
+	case common.SensitivityLow, common.SensitivityMedium, common.SensitivityHigh:
+		// valid
+	default:
+		diags.AddAttributeError(
+			path.Root("tags").AtMapKey("sensitivity"),
+			"Invalid sensitivity value",
+			`The "sensitivity" tag must be one of: low, medium, high.`,
+		)
+	}
+}
+
+// tunnelAddrValidator checks that a tunnel address is "off" or a valid host:port.
+type tunnelAddrValidator struct{}
+
+func (tunnelAddrValidator) Description(_ context.Context) string {
+	return `empty string, "off", or host:port (e.g. "win-01.lan:3389")`
+}
+
+func (v tunnelAddrValidator) MarkdownDescription(ctx context.Context) string {
+	return v.Description(ctx)
+}
+
+func (tunnelAddrValidator) ValidateString(_ context.Context, req validator.StringRequest, resp *validator.StringResponse) {
+	if req.ConfigValue.IsNull() || req.ConfigValue.IsUnknown() {
+		return
+	}
+	addr := req.ConfigValue.ValueString()
+	if addr == "" || addr == "off" {
+		return
+	}
+	host, port, err := net.SplitHostPort(addr)
+	n, perr := strconv.Atoi(port)
+	if err != nil || host == "" || perr != nil || n < 1 || n > 65535 || strings.ContainsAny(host, " \t\n\"'\\") {
+		resp.Diagnostics.AddAttributeError(
+			req.Path,
+			"Invalid tunnel address",
+			`Must be "off" or a host:port address, e.g. "win-01.lan:3389".`,
+		)
+	}
 }

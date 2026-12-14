@@ -28,15 +28,36 @@ check "access_review" {
 
 ### Optional
 
+- `anomaly_limit` (Number) Maximum number of anomalies to fetch. Default: 100.
+- `anomaly_user_id` (String) Narrow anomaly results to a single user ID.
 - `machine_ids` (List of String) Machines to review. Default: every machine.
 
 ### Read-Only
 
+- `anomalies` (Attributes List) Sessions flagged as unusual by the gateway's anomaly detector. (see [below for nested schema](#nestedatt--anomalies))
+- `anomaly_count` (Number) Number of anomalies returned, useful as a compliance counter.
 - `compliant` (Boolean) True when there are no findings.
 - `entries` (Attributes List) (see [below for nested schema](#nestedatt--entries))
 - `findings` (Attributes List) (see [below for nested schema](#nestedatt--findings))
 - `frameworks` (List of String)
 - `generated_at` (String)
+
+<a id="nestedatt--anomalies"></a>
+### Nested Schema for `anomalies`
+
+Read-Only:
+
+- `flagged_at` (String)
+- `id` (String)
+- `ip_address` (String)
+- `kind` (String) first_time_access or off_hours.
+- `machine` (String)
+- `machine_id` (String)
+- `remote_user` (String)
+- `session_id` (String)
+- `signal` (String) What triggered the flag.
+- `user_id` (String)
+
 
 <a id="nestedatt--entries"></a>
 ### Nested Schema for `entries`

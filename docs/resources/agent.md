@@ -45,7 +45,8 @@ output "web_user_data" {
 - `install_version` (String) Agent release cloud-init installs, e.g. v1.4.0. Default: latest.
 - `port` (Number) Local SSH port on the target. Default 22.
 - `private_key_command` (String, Sensitive) Shell command that prints the agent's private key on the host at first boot, e.g. reading AWS Secrets Manager. Required for cloud_init.
-- `tags` (Map of String)
+- `tags` (Map of String) Arbitrary key/value labels attached to the machine. The "sensitivity" key is validated: its value must be one of low, medium, or high (case-insensitive).
+- `tunnels` (Block, Optional) Override where the agent relays RDP and VNC connections. Each value is either "off" to refuse the protocol, or a host:port address to relay to. (see [below for nested schema](#nestedblock--tunnels))
 
 ### Read-Only
 
@@ -54,6 +55,14 @@ output "web_user_data" {
 - `host_ca_public_key` (String) Gateway host CA the agent trusts.
 - `host_certificate` (String) Host certificate the gateway issued for this agent, when it runs an SSH CA.
 - `id` (String) Machine ID.
+
+<a id="nestedblock--tunnels"></a>
+### Nested Schema for `tunnels`
+
+Optional:
+
+- `rdp` (String) RDP relay address (host:port) or "off". Unset keeps the agent default.
+- `vnc` (String) VNC relay address (host:port) or "off". Unset keeps the agent default.
 
 ## Import
 

@@ -603,3 +603,112 @@ resource "orionbelt_agent" "web" {
 		},
 	})
 }
+
+func TestAgentSensitivityTagValidation(t *testing.T) {
+	agentWith := func(g *fakeGateway, sensitivity string) string {
+		return providerBlock(g) + fmt.Sprintf(`
+resource "orionbelt_agent" "web" {
+  name       = "web-1"
+  public_key = %q
+  tags       = { sensitivity = %q }
+}
+`, testPublicKey, sensitivity)
+	}
+
+	for _, valid := range []string{"low", "medium", "high", "Low", "HIGH", "Medium"} {
+		t.Run("valid/"+valid, func(t *testing.T) {
+			g := newFakeGateway(t)
+			resource.UnitTest(t, resource.TestCase{
+				ProtoV6ProviderFactories: testProviders,
+				Steps: []resource.TestStep{
+					{Config: agentWith(g, valid)},
+				},
+			})
+		})
+	}
+
+	for _, invalid := range []string{"critical", "extreme", "none", "1"} {
+		t.Run("invalid/"+invalid, func(t *testing.T) {
+			g := newFakeGateway(t)
+			resource.UnitTest(t, resource.TestCase{
+				ProtoV6ProviderFactories: testProviders,
+				Steps: []resource.TestStep{
+					{
+						Config:      agentWith(g, invalid),
+						ExpectError: regexp.MustCompile(`Invalid sensitivity value`),
+					},
+				},
+			})
+		})
+	}
+}
+
+func TestAgentTunnels(t *testing.T) {
+	agentWith := func(g *fakeGateway, rdp, vnc string) string {
+		rdpLine, vncLine := "", ""
+		if rdp != "" {
+			rdpLine = fmt.Sprintf("rdp = %q", rdp)
+		}
+		if vnc != "" {
+			vncLine = fmt.Sprintf("vnc = %q", vnc)
+		}
+		return providerBlock(g) + fmt.Sprintf(`
+resource "orionbelt_agent" "web" {
+  name       = "web-1"
+  public_key = %q
+  tunnels {
+    %s
+    %s
+  }
+}
+`, testPublicKey, rdpLine, vncLine)
+	}
+
+	t.Run("rdp host:port", func(t *testing.T) {
+		g := newFakeGateway(t)
+		resource.UnitTest(t, resource.TestCase{
+			ProtoV6ProviderFactories: testProviders,
+			Steps: []resource.TestStep{
+				{
+					Config: agentWith(g, "win-01.lan:3389", ""),
+					Check: resource.ComposeTestCheckFunc(
+						resource.TestCheckResourceAttrSet("orionbelt_agent.web", "agent_yaml"),
+					),
+				},
+			},
+		})
+	})
+
+	t.Run("both off", func(t *testing.T) {
+		g := newFakeGateway(t)
+		resource.UnitTest(t, resource.TestCase{
+			ProtoV6ProviderFactories: testProviders,
+			Steps: []resource.TestStep{
+				{Config: agentWith(g, "off", "off")},
+			},
+		})
+	})
+
+	for _, tc := range []struct {
+		name string
+		rdp  string
+		vnc  string
+	}{
+		{"invalid rdp no port", "not-a-port", ""},
+		{"invalid vnc out-of-range port", "", "192.168.1.1:99999"},
+		{"invalid rdp with space", "host name:3389", ""},
+	} {
+		t.Run("invalid/"+tc.name, func(t *testing.T) {
+			g := newFakeGateway(t)
+			resource.UnitTest(t, resource.TestCase{
+				ProtoV6ProviderFactories: testProviders,
+				Steps: []resource.TestStep{
+					{
+						Config:      agentWith(g, tc.rdp, tc.vnc),
+						ExpectError: regexp.MustCompile(`Invalid tunnel address`),
+					},
+				},
+			})
+		})
+	}
+}

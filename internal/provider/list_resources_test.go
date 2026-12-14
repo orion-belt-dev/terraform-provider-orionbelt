@@ -213,11 +213,90 @@ list "` + typ + `" "all" {
 	}
 }
 
+func TestPermissionListQuery(t *testing.T) {
+	g := newFakeGateway(t)
+	aliceID := g.addUser("alice", "user")
+	bobID := g.addUser("bob", "user")
+	machID := g.addMachine("web-1")
+	pID1 := g.addGrant(aliceID, machID, "ssh", "deploy")
+	g.addGrant(bobID, machID, "rdp")
+
+	resource.UnitTest(t, resource.TestCase{
+		TerraformVersionChecks:   queryVersionChecks,
+		ProtoV6ProviderFactories: testProviders,
+		Steps: []resource.TestStep{
+			{Config: providerBlock(g)},
+			{
+				Query: true,
+				Config: `
+list "orionbelt_permission" "ssh_only" {
+  provider = orionbelt
+  config {
+    access_type = "ssh"
+  }
+}
+`,
+				QueryResultChecks: []querycheck.QueryResultCheck{
+					querycheck.ExpectLength("orionbelt_permission.ssh_only", 1),
+					querycheck.ExpectIdentity("orionbelt_permission.ssh_only", map[string]knownvalue.Check{
+						"id": knownvalue.StringExact(pID1),
+					}),
+				},
+			},
+		},
+	})
+}
+
+func TestAgentListQuery(t *testing.T) {
+	g := newFakeGateway(t)
+	// Register two agents (they get AgentID set) and one plain machine.
+	resource.UnitTest(t, resource.TestCase{
+		TerraformVersionChecks:   queryVersionChecks,
+		ProtoV6ProviderFactories: testProviders,
+		Steps: []resource.TestStep{
+			{
+				Config: providerBlock(g) + `
+resource "orionbelt_agent" "a1" {
+  name       = "agent-one"
+  public_key = "` + testPublicKey + `"
+}
+resource "orionbelt_agent" "a2" {
+  name       = "agent-two"
+  public_key = "` + testPublicKey + `"
+}
+`,
+			},
+			{
+				Query: true,
+				Config: `
+list "orionbelt_agent" "all" {
+  provider = orionbelt
+  config {}
+}
+
+list "orionbelt_agent" "filtered" {
+  provider = orionbelt
+  config {
+    name_prefix = "agent-o"
+  }
+}
+`,
+				QueryResultChecks: []querycheck.QueryResultCheck{
+					querycheck.ExpectLength("orionbelt_agent.all", 2),
+					querycheck.ExpectLength("orionbelt_agent.filtered", 1),
+				},
+			},
+		},
+	})
+}
+
 func TestListWithoutClientReportsError(t *testing.T) {
 	t.Parallel()
 	for name, lr := range map[string]list.ListResource{
 		"user":           newUserListResource(),
 		"machine_access": newMachineAccessListResource(),
+		"permission":     newPermissionListResource(),
+		"agent":          newAgentListResource(),
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

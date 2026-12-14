@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -21,23 +22,41 @@ type fakeGateway struct {
 	t      *testing.T
 	server *httptest.Server
 
-	mu          sync.Mutex
-	nextID      int
-	users       map[string]*sdk.User
-	machines    map[string]*sdk.Machine
-	permissions map[string]*sdk.Permission
-	riskPolicy  sdk.RiskPolicy
-	hostCA      string
-	deletes     []string
-	failLists   bool // list endpoints answer 500
+	mu                    sync.Mutex
+	nextID                int
+	users                 map[string]*sdk.User
+	machines              map[string]*sdk.Machine
+	permissions           map[string]*sdk.Permission
+	riskPolicy            sdk.RiskPolicy
+	plugins               map[string]*sdk.PluginInfo
+	ticketPolicy          sdk.TicketPolicy
+	notificationPolicy    sdk.NotificationPolicy
+	notificationTemplates map[string]*sdk.NotificationTemplate // event -> override
+	hostCA                string
+	deletes               []string
+	failLists             bool // list endpoints answer 500
+
+	anomalies          []sdk.AccessAnomaly
+	connectedAgents    []string
+	kubeResults        map[string]*sdk.KubeReconcileResult // machine_id -> result
+	accessExplanations map[string]*sdk.AccessExplanation   // machine+user key -> explanation
+
+	apiKeys      map[string]*sdk.APIKey
+	agentOutputs map[string]string // machine_id -> last command output
 }
 
 func newFakeGateway(t *testing.T) *fakeGateway {
 	g := &fakeGateway{
-		t:           t,
-		users:       map[string]*sdk.User{},
-		machines:    map[string]*sdk.Machine{},
-		permissions: map[string]*sdk.Permission{},
+		t:                     t,
+		users:                 map[string]*sdk.User{},
+		machines:              map[string]*sdk.Machine{},
+		permissions:           map[string]*sdk.Permission{},
+		plugins:               map[string]*sdk.PluginInfo{},
+		notificationTemplates: map[string]*sdk.NotificationTemplate{},
+		kubeResults:           map[string]*sdk.KubeReconcileResult{},
+		accessExplanations:    map[string]*sdk.AccessExplanation{},
+		apiKeys:               map[string]*sdk.APIKey{},
+		agentOutputs:          map[string]string{},
 	}
 
 	mux := http.NewServeMux()
@@ -58,12 +77,42 @@ func newFakeGateway(t *testing.T) *fakeGateway {
 
 	mux.HandleFunc("GET /api/v1/permissions/machine/{id}", g.authed(g.machinePermissions))
 	mux.HandleFunc("POST /api/v1/admin/permissions", g.authed(g.grantPermission))
+	mux.HandleFunc("POST /api/v1/admin/permissions/bulk", g.authed(g.bulkGrant))
+	mux.HandleFunc("POST /api/v1/admin/permissions/bulk-revoke", g.authed(g.bulkRevoke))
 	mux.HandleFunc("PATCH /api/v1/admin/permissions/{id}", g.authed(g.updatePermission))
 	mux.HandleFunc("DELETE /api/v1/admin/permissions/{id}", g.authed(g.revokePermission))
 	mux.HandleFunc("GET /api/v1/admin/permissions/effective", g.authed(g.effective))
 
 	mux.HandleFunc("GET /api/v1/admin/risk-policy", g.authed(g.getRiskPolicy))
 	mux.HandleFunc("PUT /api/v1/admin/risk-policy", g.authed(g.putRiskPolicy))
+
+	mux.HandleFunc("GET /api/v1/admin/plugins", g.authed(g.listPlugins))
+	mux.HandleFunc("PUT /api/v1/admin/plugins/{name}/config", g.authed(g.updatePluginConfig))
+	mux.HandleFunc("POST /api/v1/admin/plugins/{name}/enable", g.authed(g.enablePlugin))
+	mux.HandleFunc("POST /api/v1/admin/plugins/{name}/disable", g.authed(g.disablePlugin))
+
+	mux.HandleFunc("GET /api/v1/ticket-policy", g.authed(g.getTicketPolicy))
+	mux.HandleFunc("PUT /api/v1/admin/ticket-policy", g.authed(g.putTicketPolicy))
+
+	mux.HandleFunc("GET /api/v1/admin/notifications/policy", g.authed(g.getNotificationPolicy))
+	mux.HandleFunc("PUT /api/v1/admin/notifications/policy", g.authed(g.putNotificationPolicy))
+
+	mux.HandleFunc("GET /api/v1/admin/notifications/templates", g.authed(g.listNotificationTemplates))
+	mux.HandleFunc("PUT /api/v1/admin/notifications/templates/{event}", g.authed(g.putNotificationTemplate))
+	mux.HandleFunc("DELETE /api/v1/admin/notifications/templates/{event}", g.authed(g.deleteNotificationTemplate))
+
+	mux.HandleFunc("GET /api/v1/anomalies", g.authed(g.listAnomalies))
+	mux.HandleFunc("GET /api/v1/access/explain", g.authed(g.explainAccess))
+	mux.HandleFunc("GET /api/v1/admin/machines/{id}/kubernetes/reconcile", g.authed(g.kubeReconcile))
+	mux.HandleFunc("GET /api/v1/admin/agents/connected", g.authed(g.listConnectedAgents))
+	mux.HandleFunc("POST /api/v1/admin/agents/{id}/command", g.authed(g.agentCommand))
+
+	mux.HandleFunc("GET /api/v1/admin/permissions", g.authed(g.listAllPermissions))
+
+	mux.HandleFunc("POST /api/v1/api-keys", g.authed(g.createAPIKey))
+	mux.HandleFunc("GET /api/v1/api-keys", g.authed(g.listAPIKeys))
+	mux.HandleFunc("POST /api/v1/api-keys/{id}/revoke", g.authed(g.revokeAPIKey))
+	mux.HandleFunc("DELETE /api/v1/api-keys/{id}", g.authed(g.deleteAPIKey))
 
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		t.Errorf("fake gateway: unexpected %s %s", r.Method, r.URL)
@@ -401,6 +450,62 @@ func (g *fakeGateway) revokePermission(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"message": "revoked"})
 }
 
+func (g *fakeGateway) bulkGrant(w http.ResponseWriter, r *http.Request) {
+	var req sdk.BulkGrantRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	result := sdk.BulkResult{Failed: []sdk.BulkFailure{}}
+	for _, uid := range req.UserIDs {
+		for _, mid := range req.MachineIDs {
+			p := &sdk.Permission{
+				ID:          g.id("perm"),
+				UserID:      uid,
+				MachineID:   mid,
+				AccessType:  req.AccessType,
+				RemoteUsers: req.RemoteUsers,
+				GrantedBy:   "terraform",
+				GrantedAt:   time.Now().UTC(),
+			}
+			body := grantBody{DurationSec: req.DurationSec}
+			if req.ExpiresAt != "" {
+				exp := req.ExpiresAt
+				body.ExpiresAt = &exp
+			}
+			if err := applyExpiry(p, body, false); err != nil {
+				result.Failed = append(result.Failed, sdk.BulkFailure{UserID: uid, MachineID: mid, Error: err.Error()})
+				continue
+			}
+			if err := validateTargets(p); err != nil {
+				result.Failed = append(result.Failed, sdk.BulkFailure{UserID: uid, MachineID: mid, Error: err.Error()})
+				continue
+			}
+			g.permissions[p.ID] = p
+			result.Granted++
+		}
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (g *fakeGateway) bulkRevoke(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		IDs []string `json:"ids"`
+	}
+	if !decode(w, r, &body) {
+		return
+	}
+	result := sdk.BulkResult{Failed: []sdk.BulkFailure{}}
+	for _, id := range body.IDs {
+		if _, ok := g.permissions[id]; !ok {
+			result.Failed = append(result.Failed, sdk.BulkFailure{PermissionID: id, Error: "not found"})
+			continue
+		}
+		delete(g.permissions, id)
+		result.Revoked++
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
 func (g *fakeGateway) effective(w http.ResponseWriter, r *http.Request) {
 	machineID := r.URL.Query().Get("machine_id")
 	out := []sdk.EffectiveAccess{}
@@ -502,4 +607,315 @@ func (g *fakeGateway) deleteLog() []string {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return append([]string(nil), g.deletes...)
+}
+
+func (g *fakeGateway) getTicketPolicy(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, g.ticketPolicy)
+}
+
+func (g *fakeGateway) putTicketPolicy(w http.ResponseWriter, r *http.Request) {
+	var p sdk.TicketPolicy
+	if !decode(w, r, &p) {
+		return
+	}
+	if err := p.Validate(); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	p.UpdatedAt = time.Now().UTC()
+	g.ticketPolicy = p
+	writeJSON(w, http.StatusOK, p)
+}
+
+func (g *fakeGateway) getNotificationPolicy(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, sdk.NotificationPolicyResult{Policy: g.notificationPolicy})
+}
+
+func (g *fakeGateway) putNotificationPolicy(w http.ResponseWriter, r *http.Request) {
+	var p sdk.NotificationPolicy
+	if !decode(w, r, &p) {
+		return
+	}
+	p.UpdatedAt = time.Now().UTC()
+	g.notificationPolicy = p
+	writeJSON(w, http.StatusOK, p)
+}
+
+func (g *fakeGateway) listNotificationTemplates(w http.ResponseWriter, _ *http.Request) {
+	var out []sdk.NotificationTemplateEntry
+	for event, tmpl := range g.notificationTemplates {
+		out = append(out, sdk.NotificationTemplateEntry{
+			NotificationTemplate: *tmpl,
+			Customized:           true,
+			DefaultTitle:         "default title for " + event,
+			DefaultBody:          "default body for " + event,
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"templates": out})
+}
+
+func (g *fakeGateway) putNotificationTemplate(w http.ResponseWriter, r *http.Request) {
+	event := r.PathValue("event")
+	var tmpl sdk.NotificationTemplate
+	if !decode(w, r, &tmpl) {
+		return
+	}
+	tmpl.EventType = event
+	tmpl.UpdatedAt = time.Now().UTC()
+	g.notificationTemplates[event] = &tmpl
+	writeJSON(w, http.StatusOK, tmpl)
+}
+
+func (g *fakeGateway) deleteNotificationTemplate(w http.ResponseWriter, r *http.Request) {
+	event := r.PathValue("event")
+	if _, ok := g.notificationTemplates[event]; !ok {
+		notFound(w)
+		return
+	}
+	delete(g.notificationTemplates, event)
+	g.deletes = append(g.deletes, "template "+event)
+	writeJSON(w, http.StatusOK, map[string]string{"message": "deleted"})
+}
+
+// --- Plugin handlers ---
+
+func (g *fakeGateway) listPlugins(w http.ResponseWriter, _ *http.Request) {
+	out := []sdk.PluginInfo{}
+	for _, p := range g.plugins {
+		out = append(out, *p)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"plugins": out})
+}
+
+func (g *fakeGateway) updatePluginConfig(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	var body struct {
+		Enabled bool                   `json:"enabled"`
+		Config  map[string]interface{} `json:"config"`
+	}
+	if !decode(w, r, &body) {
+		return
+	}
+	p, ok := g.plugins[name]
+	if !ok {
+		p = &sdk.PluginInfo{Name: name}
+		g.plugins[name] = p
+	}
+	p.Enabled = body.Enabled
+	p.Config = body.Config
+	p.Configured = len(body.Config) > 0
+	writeJSON(w, http.StatusOK, map[string]any{"plugin": p})
+}
+
+func (g *fakeGateway) enablePlugin(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	p, ok := g.plugins[name]
+	if !ok {
+		notFound(w)
+		return
+	}
+	p.Enabled = true
+	writeJSON(w, http.StatusOK, map[string]any{"plugin": p})
+}
+
+func (g *fakeGateway) disablePlugin(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	p, ok := g.plugins[name]
+	if !ok {
+		notFound(w)
+		return
+	}
+	p.Enabled = false
+	g.deletes = append(g.deletes, "disable plugin "+name)
+	writeJSON(w, http.StatusOK, map[string]any{"plugin": p})
+}
+
+// addPlugin inserts a plugin directly, as if configured via the console.
+func (g *fakeGateway) addPlugin(name string, enabled bool, config map[string]interface{}, schema []sdk.PluginConfigField) string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	p := &sdk.PluginInfo{
+		Name:       name,
+		Enabled:    enabled,
+		Configured: len(config) > 0,
+		Config:     config,
+		Schema:     schema,
+	}
+	g.plugins[name] = p
+	return name
+}
+
+// --- Anomaly handlers ---
+
+func (g *fakeGateway) listAnomalies(w http.ResponseWriter, r *http.Request) {
+	out := append([]sdk.AccessAnomaly{}, g.anomalies...)
+	if uid := r.URL.Query().Get("user_id"); uid != "" {
+		filtered := out[:0]
+		for _, a := range out {
+			if a.UserID == uid {
+				filtered = append(filtered, a)
+			}
+		}
+		out = filtered
+	}
+	if ls := r.URL.Query().Get("limit"); ls != "" {
+		if n, err := strconv.Atoi(ls); err == nil && n < len(out) {
+			out = out[:n]
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// addAnomaly inserts an anomaly directly, as if the gateway flagged a session.
+func (g *fakeGateway) addAnomaly(a sdk.AccessAnomaly) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.anomalies = append(g.anomalies, a)
+}
+
+// --- Access explain handlers ---
+
+func (g *fakeGateway) explainAccess(w http.ResponseWriter, r *http.Request) {
+	machine := r.URL.Query().Get("machine")
+	user := r.URL.Query().Get("user")
+	key := machine + ":" + user
+	ex, ok := g.accessExplanations[key]
+	if !ok {
+		writeJSON(w, http.StatusOK, sdk.AccessExplanation{
+			Machine: machine,
+			Summary: "no explanation configured in fake gateway",
+		})
+		return
+	}
+	writeJSON(w, http.StatusOK, ex)
+}
+
+// setAccessExplanation registers a canned response for the given machine+user pair.
+func (g *fakeGateway) setAccessExplanation(machine, user string, ex sdk.AccessExplanation) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.accessExplanations[machine+":"+user] = &ex
+}
+
+// --- Kube reconcile handlers ---
+
+func (g *fakeGateway) kubeReconcile(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	res, ok := g.kubeResults[id]
+	if !ok {
+		writeJSON(w, http.StatusOK, sdk.KubeReconcileResult{MachineID: id, DryRun: true, InSync: true})
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+// setKubeResult registers a canned reconcile result for a machine.
+func (g *fakeGateway) setKubeResult(machineID string, result sdk.KubeReconcileResult) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.kubeResults[machineID] = &result
+}
+
+// --- Connected agents handlers ---
+
+func (g *fakeGateway) listConnectedAgents(w http.ResponseWriter, _ *http.Request) {
+	out := append([]string{}, g.connectedAgents...)
+	writeJSON(w, http.StatusOK, map[string]any{"agents": out})
+}
+
+// setConnectedAgents replaces the list of connected machine IDs.
+func (g *fakeGateway) setConnectedAgents(ids ...string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.connectedAgents = append([]string{}, ids...)
+}
+
+// --- Admin permissions list handler ---
+
+func (g *fakeGateway) listAllPermissions(w http.ResponseWriter, _ *http.Request) {
+	out := []sdk.Permission{}
+	for _, p := range g.permissions {
+		out = append(out, *p)
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// --- Agent command handler ---
+
+func (g *fakeGateway) agentCommand(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var req struct {
+		Command string `json:"command"`
+	}
+	if !decode(w, r, &req) {
+		return
+	}
+	g.agentOutputs[id] = req.Command
+	writeJSON(w, http.StatusOK, map[string]string{"output": "ok: " + req.Command})
+}
+
+// --- API key handlers ---
+
+func (g *fakeGateway) createAPIKey(w http.ResponseWriter, r *http.Request) {
+	var req sdk.CreateAPIKeyRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	id := g.id("key")
+	var expiresAt *time.Time
+	if req.ExpiresIn != nil && *req.ExpiresIn > 0 {
+		t := time.Now().UTC().Add(time.Duration(*req.ExpiresIn) * 24 * time.Hour)
+		expiresAt = &t
+	}
+	k := &sdk.APIKey{
+		ID:        id,
+		Name:      req.Name,
+		KeyPrefix: id[:8],
+		ExpiresAt: expiresAt,
+		CreatedAt: time.Now().UTC(),
+	}
+	g.apiKeys[id] = k
+	resp := sdk.CreateAPIKeyResponse{
+		ID:        k.ID,
+		Name:      k.Name,
+		APIKey:    "orb_test_" + id,
+		KeyPrefix: k.KeyPrefix,
+		ExpiresAt: k.ExpiresAt,
+		CreatedAt: k.CreatedAt,
+	}
+	writeJSON(w, http.StatusCreated, resp)
+}
+
+func (g *fakeGateway) listAPIKeys(w http.ResponseWriter, _ *http.Request) {
+	out := []sdk.APIKey{}
+	for _, k := range g.apiKeys {
+		if k.RevokedAt == nil {
+			out = append(out, *k)
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"api_keys": out})
+}
+
+func (g *fakeGateway) revokeAPIKey(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	k, ok := g.apiKeys[id]
+	if !ok {
+		notFound(w)
+		return
+	}
+	now := time.Now().UTC()
+	k.RevokedAt = &now
+	g.deletes = append(g.deletes, "revoke key "+id)
+	writeJSON(w, http.StatusOK, map[string]string{"message": "revoked"})
+}
+
+func (g *fakeGateway) deleteAPIKey(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if _, ok := g.apiKeys[id]; !ok {
+		notFound(w)
+		return
+	}
+	delete(g.apiKeys, id)
+	g.deletes = append(g.deletes, "delete key "+id)
+	writeJSON(w, http.StatusOK, map[string]string{"message": "deleted"})
 }

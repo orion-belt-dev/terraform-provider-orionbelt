@@ -29,6 +29,9 @@ type Agent struct {
 	// GatewayHostKey pins the gateway's SSH host key (authorized_keys
 	// format) for gateways without a host CA.
 	GatewayHostKey string
+	// Tunnels sets where the agent relays RDP and VNC: "host:port" or "off".
+	// Unset protocols keep the agent default. Keys are "rdp" and "vnc".
+	Tunnels map[string]string
 }
 
 // Install controls how cloud-init installs the agent.
@@ -46,8 +49,9 @@ type agentFile struct {
 		Port int    `yaml:"port"`
 	} `yaml:"server"`
 	Agent struct {
-		Name string            `yaml:"name"`
-		Tags map[string]string `yaml:"tags,omitempty"`
+		Name    string            `yaml:"name"`
+		Tags    map[string]string `yaml:"tags,omitempty"`
+		Tunnels map[string]string `yaml:"tunnels,omitempty"`
 	} `yaml:"agent"`
 	Auth struct {
 		KeyFile               string `yaml:"key_file"`
@@ -66,6 +70,9 @@ func AgentYAML(a Agent) (string, error) {
 	f.Server.Port = a.GatewayPort
 	f.Agent.Name = a.Name
 	f.Agent.Tags = a.Tags
+	if len(a.Tunnels) > 0 {
+		f.Agent.Tunnels = a.Tunnels
+	}
 	f.Auth.KeyFile = keyPath
 	f.Auth.KnownHosts = knownHosts
 	f.Auth.StrictHostKeyChecking = "ask"

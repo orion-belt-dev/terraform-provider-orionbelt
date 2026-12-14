@@ -21,6 +21,8 @@ import (
 var (
 	_ list.ListResourceWithConfigure = (*userListResource)(nil)
 	_ list.ListResourceWithConfigure = (*machineAccessListResource)(nil)
+	_ list.ListResourceWithConfigure = (*permissionListResource)(nil)
+	_ list.ListResourceWithConfigure = (*agentListResource)(nil)
 )
 
 type userListResource struct {
@@ -183,4 +185,173 @@ func resultCount(n int, limit int64) int {
 		return int(limit)
 	}
 	return n
+}
+
+// --- Permission list resource ---
+
+type permissionListResource struct {
+	permissionResource
+}
+
+type permissionListConfig struct {
+	UserID     types.String `tfsdk:"user_id"`
+	MachineID  types.String `tfsdk:"machine_id"`
+	AccessType types.String `tfsdk:"access_type"`
+}
+
+func newPermissionListResource() list.ListResource {
+	return &permissionListResource{}
+}
+
+func (r *permissionListResource) ListResourceConfigSchema(_ context.Context, _ list.ListResourceSchemaRequest, resp *list.ListResourceSchemaResponse) {
+	resp.Schema = listschema.Schema{
+		Description: "Find standing permissions on the gateway, sorted by permission ID.",
+		Attributes: map[string]listschema.Attribute{
+			"user_id": listschema.StringAttribute{
+				Description: "Only permissions belonging to this user.",
+				Optional:    true,
+			},
+			"machine_id": listschema.StringAttribute{
+				Description: "Only permissions on this machine.",
+				Optional:    true,
+			},
+			"access_type": listschema.StringAttribute{
+				Description: "Only permissions with this access type: ssh, scp, both, rdp, vnc or k8s.",
+				Optional:    true,
+				Validators:  []validator.String{stringvalidator.OneOf(accessTypes...)},
+			},
+		},
+	}
+}
+
+func (r *permissionListResource) List(ctx context.Context, req list.ListRequest, stream *list.ListResultsStream) {
+	var diags diag.Diagnostics
+	if !requireClient(r.data, &diags) {
+		stream.Results = list.ListResultsStreamDiagnostics(diags)
+		return
+	}
+	var cfg permissionListConfig
+	diags.Append(req.Config.Get(ctx, &cfg)...)
+	if diags.HasError() {
+		stream.Results = list.ListResultsStreamDiagnostics(diags)
+		return
+	}
+	perms, err := r.data.client.ListAllPermissions(ctx, 0)
+	if err != nil {
+		diags.AddError("Cannot list permissions", err.Error())
+		stream.Results = list.ListResultsStreamDiagnostics(diags)
+		return
+	}
+
+	userID := cfg.UserID.ValueString()
+	machineID := cfg.MachineID.ValueString()
+	accessType := cfg.AccessType.ValueString()
+	var matched []sdk.Permission
+	for _, p := range perms {
+		if userID != "" && p.UserID != userID {
+			continue
+		}
+		if machineID != "" && p.MachineID != machineID {
+			continue
+		}
+		if accessType != "" && p.AccessType != accessType {
+			continue
+		}
+		matched = append(matched, p)
+	}
+	sort.Slice(matched, func(i, j int) bool { return matched[i].ID < matched[j].ID })
+
+	stream.Results = func(push func(list.ListResult) bool) {
+		for i := range resultCount(len(matched), req.Limit) {
+			p := &matched[i]
+			result := req.NewListResult(ctx)
+			result.DisplayName = p.ID
+			result.Diagnostics.Append(result.Identity.Set(ctx, permissionIdentityModel{ID: types.StringValue(p.ID)})...)
+			if req.IncludeResource {
+				result.Diagnostics.Append(result.Resource.Set(ctx, permissionToModel(p, permissionModel{}))...)
+			}
+			if !push(result) {
+				return
+			}
+		}
+	}
+}
+
+// --- Agent list resource ---
+
+type agentListResource struct {
+	agentResource
+}
+
+type agentListConfig struct {
+	NamePrefix types.String            `tfsdk:"name_prefix"`
+	Tags       map[string]types.String `tfsdk:"tags"`
+}
+
+func newAgentListResource() list.ListResource {
+	return &agentListResource{}
+}
+
+func (r *agentListResource) ListResourceConfigSchema(_ context.Context, _ list.ListResourceSchemaRequest, resp *list.ListResourceSchemaResponse) {
+	resp.Schema = listschema.Schema{
+		Description: "Find registered agents on the gateway, sorted by agent name. " +
+			"Only machines that were registered as agents (with a reverse tunnel) are returned.",
+		Attributes: map[string]listschema.Attribute{
+			"name_prefix": listschema.StringAttribute{
+				Description: "Only agents whose name starts with this.",
+				Optional:    true,
+			},
+			"tags": listschema.MapAttribute{
+				Description: "Only agents that carry every one of these tags with the same value.",
+				Optional:    true,
+				ElementType: types.StringType,
+			},
+		},
+	}
+}
+
+func (r *agentListResource) List(ctx context.Context, req list.ListRequest, stream *list.ListResultsStream) {
+	var diags diag.Diagnostics
+	if !requireClient(r.data, &diags) {
+		stream.Results = list.ListResultsStreamDiagnostics(diags)
+		return
+	}
+	var cfg agentListConfig
+	diags.Append(req.Config.Get(ctx, &cfg)...)
+	if diags.HasError() {
+		stream.Results = list.ListResultsStreamDiagnostics(diags)
+		return
+	}
+	machines, err := r.data.client.ListMachines(ctx)
+	if err != nil {
+		diags.AddError("Cannot list machines", err.Error())
+		stream.Results = list.ListResultsStreamDiagnostics(diags)
+		return
+	}
+
+	want := stringMap(cfg.Tags)
+	var matched []sdk.Machine
+	for _, m := range machines {
+		// Only machines registered as agents have a reverse tunnel (AgentID set).
+		if m.AgentID == "" {
+			continue
+		}
+		if !machineMatches(m, cfg.NamePrefix.ValueString(), want, false) {
+			continue
+		}
+		matched = append(matched, m)
+	}
+	sort.Slice(matched, func(i, j int) bool { return matched[i].Name < matched[j].Name })
+
+	stream.Results = func(push func(list.ListResult) bool) {
+		for i := range resultCount(len(matched), req.Limit) {
+			m := matched[i]
+			result := req.NewListResult(ctx)
+			result.DisplayName = m.Name
+			result.Diagnostics.Append(result.Identity.Set(ctx, agentIdentityModel{ID: types.StringValue(m.ID)})...)
+			if !push(result) {
+				return
+			}
+		}
+	}
 }
