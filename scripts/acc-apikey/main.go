@@ -9,6 +9,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 
 	"github.com/orion-belt-dev/orion-belt/pkg/sdk"
 	"golang.org/x/crypto/ssh"
@@ -42,5 +43,6 @@ func run(url, keyPath, outPath string) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(outPath, []byte(res.APIKey), 0o600)
+	// The operator names the output path on the command line.
+	return os.WriteFile(filepath.Clean(outPath), []byte(res.APIKey), 0o600) //nolint:gosec
 }
