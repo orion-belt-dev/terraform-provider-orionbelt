@@ -168,7 +168,7 @@ func (d *accessReviewDataSource) Read(ctx context.Context, req datasource.ReadRe
 	if len(machineIDs) == 0 {
 		machines, err := d.data.client.ListMachines(ctx)
 		if err != nil {
-			resp.Diagnostics.AddError("Cannot list machines", err.Error())
+			addAPIError(&resp.Diagnostics, "Cannot list machines", err)
 			return
 		}
 		if len(machines) >= listCap {
@@ -210,7 +210,7 @@ func (d *accessReviewDataSource) Read(ctx context.Context, req datasource.ReadRe
 	}
 	anomalies, err := d.data.client.ListAnomalies(ctx, int(anomalyLimit), anomalyUserID)
 	if err != nil {
-		resp.Diagnostics.AddError("Cannot list anomalies", err.Error())
+		addAPIError(&resp.Diagnostics, "Cannot list anomalies", err)
 		return
 	}
 

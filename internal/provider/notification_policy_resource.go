@@ -106,7 +106,7 @@ func (r *notificationPolicyResource) put(ctx context.Context, plan notificationP
 	policy.Normalize()
 	saved, err := r.data.client.PutNotificationPolicy(ctx, policy)
 	if err != nil {
-		diags.AddError("Cannot save notification policy", err.Error())
+		addAPIError(diags, "Cannot save notification policy", err)
 		return
 	}
 	m, d2 := fromNotificationPolicy(ctx, saved)
@@ -121,9 +121,11 @@ func (r *notificationPolicyResource) Read(ctx context.Context, _ resource.ReadRe
 	if !requireClient(r.data, &resp.Diagnostics) {
 		return
 	}
-	result, err := r.data.client.GetNotificationPolicy(ctx)
+	result, err := readRetryValue(ctx, func(ctx context.Context) (*sdk.NotificationPolicyResult, error) {
+		return r.data.client.GetNotificationPolicy(ctx)
+	})
 	if err != nil {
-		resp.Diagnostics.AddError("Cannot read notification policy", err.Error())
+		addAPIError(&resp.Diagnostics, "Cannot read notification policy", err)
 		return
 	}
 	m, d := fromNotificationPolicy(ctx, &result.Policy)
@@ -140,7 +142,7 @@ func (r *notificationPolicyResource) Delete(ctx context.Context, _ resource.Dele
 	}
 	def := common.DefaultNotificationPolicy()
 	if _, err := r.data.client.PutNotificationPolicy(ctx, *def); err != nil {
-		resp.Diagnostics.AddError("Cannot reset notification policy", err.Error())
+		addAPIError(&resp.Diagnostics, "Cannot reset notification policy", err)
 	}
 }
 

@@ -99,7 +99,7 @@ func (d *machinesDataSource) Read(ctx context.Context, req datasource.ReadReques
 	}
 	machines, err := d.data.client.ListMachines(ctx)
 	if err != nil {
-		resp.Diagnostics.AddError("Cannot list machines", err.Error())
+		addAPIError(&resp.Diagnostics, "Cannot list machines", err)
 		return
 	}
 	warnIfTruncated(&resp.Diagnostics, "machine", len(machines))
@@ -208,7 +208,7 @@ func (d *usersDataSource) Read(ctx context.Context, req datasource.ReadRequest, 
 	}
 	users, err := d.data.client.ListUsers(ctx)
 	if err != nil {
-		resp.Diagnostics.AddError("Cannot list users", err.Error())
+		addAPIError(&resp.Diagnostics, "Cannot list users", err)
 		return
 	}
 	warnIfTruncated(&resp.Diagnostics, "user", len(users))

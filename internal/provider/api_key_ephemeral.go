@@ -103,7 +103,7 @@ func (r *apiKeyEphemeral) Open(ctx context.Context, req ephemeral.OpenRequest, r
 
 	out, err := r.data.client.CreateAPIKey(ctx, createReq)
 	if err != nil {
-		resp.Diagnostics.AddError("Cannot create API key", err.Error())
+		addAPIError(&resp.Diagnostics, "Cannot create API key", err)
 		return
 	}
 
@@ -144,6 +144,6 @@ func (r *apiKeyEphemeral) Close(ctx context.Context, req ephemeral.CloseRequest,
 
 	keyID := string(idBytes)
 	if err := r.data.client.RevokeAPIKey(ctx, keyID); err != nil && !isNotFound(err) {
-		resp.Diagnostics.AddError("Cannot revoke ephemeral API key", err.Error())
+		addAPIError(&resp.Diagnostics, "Cannot revoke ephemeral API key", err)
 	}
 }

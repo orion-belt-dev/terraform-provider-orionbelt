@@ -77,7 +77,7 @@ func (r *notificationTemplateResource) Create(ctx context.Context, req resource.
 	}
 	saved, err := r.data.client.PutNotificationTemplate(ctx, plan.Event.ValueString(), toNotificationTemplate(plan))
 	if err != nil {
-		resp.Diagnostics.AddError("Cannot save notification template", err.Error())
+		addAPIError(&resp.Diagnostics, "Cannot save notification template", err)
 		return
 	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, fromNotificationTemplate(saved))...)
@@ -91,7 +91,7 @@ func (r *notificationTemplateResource) Update(ctx context.Context, req resource.
 	}
 	saved, err := r.data.client.PutNotificationTemplate(ctx, plan.Event.ValueString(), toNotificationTemplate(plan))
 	if err != nil {
-		resp.Diagnostics.AddError("Cannot update notification template", err.Error())
+		addAPIError(&resp.Diagnostics, "Cannot update notification template", err)
 		return
 	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, fromNotificationTemplate(saved))...)
@@ -112,7 +112,7 @@ func (r *notificationTemplateResource) Read(ctx context.Context, req resource.Re
 
 	entries, err := r.data.client.ListNotificationTemplates(ctx)
 	if err != nil {
-		resp.Diagnostics.AddError("Cannot list notification templates", err.Error())
+		addAPIError(&resp.Diagnostics, "Cannot list notification templates", err)
 		return
 	}
 
@@ -144,7 +144,7 @@ func (r *notificationTemplateResource) Delete(ctx context.Context, req resource.
 		return
 	}
 	if err := r.data.client.DeleteNotificationTemplate(ctx, state.Event.ValueString()); err != nil {
-		resp.Diagnostics.AddError("Cannot delete notification template", err.Error())
+		addAPIError(&resp.Diagnostics, "Cannot delete notification template", err)
 	}
 }
 

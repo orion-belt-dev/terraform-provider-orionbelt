@@ -61,7 +61,7 @@ func (d *agentStatusDataSource) Read(ctx context.Context, req datasource.ReadReq
 
 	agents, err := d.data.client.ListConnectedAgents(ctx)
 	if err != nil {
-		resp.Diagnostics.AddError("Cannot list connected agents", err.Error())
+		addAPIError(&resp.Diagnostics, "Cannot list connected agents", err)
 		return
 	}
 

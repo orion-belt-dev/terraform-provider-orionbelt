@@ -143,7 +143,7 @@ func (r *userResource) Create(ctx context.Context, req resource.CreateRequest, r
 		IsAdmin:   role == "admin",
 	})
 	if err != nil {
-		resp.Diagnostics.AddError("Cannot create user", err.Error())
+		addAPIError(&resp.Diagnostics, "Cannot create user", err)
 		return
 	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, userToModel(user, plan))...)
@@ -160,13 +160,15 @@ func (r *userResource) Read(ctx context.Context, req resource.ReadRequest, resp 
 		return
 	}
 
-	user, err := r.data.client.GetUser(ctx, state.ID.ValueString())
+	user, err := readRetryValue(ctx, func(ctx context.Context) (*sdk.User, error) {
+		return r.data.client.GetUser(ctx, state.ID.ValueString())
+	})
 	if isNotFound(err) {
 		resp.State.RemoveResource(ctx)
 		return
 	}
 	if err != nil {
-		resp.Diagnostics.AddError("Cannot read user", err.Error())
+		addAPIError(&resp.Diagnostics, "Cannot read user", err)
 		return
 	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, userToModel(user, state))...)
@@ -199,7 +201,7 @@ func (r *userResource) Update(ctx context.Context, req resource.UpdateRequest, r
 		PublicKey: &publicKey,
 	})
 	if err != nil {
-		resp.Diagnostics.AddError("Cannot update user", err.Error())
+		addAPIError(&resp.Diagnostics, "Cannot update user", err)
 		return
 	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, userToModel(user, plan))...)
@@ -217,7 +219,7 @@ func (r *userResource) Delete(ctx context.Context, req resource.DeleteRequest, r
 	}
 	err := r.data.client.DeleteUser(ctx, state.ID.ValueString())
 	if err != nil && !isNotFound(err) {
-		resp.Diagnostics.AddError("Cannot delete user", err.Error())
+		addAPIError(&resp.Diagnostics, "Cannot delete user", err)
 	}
 }
 

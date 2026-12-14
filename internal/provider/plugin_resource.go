@@ -127,7 +127,7 @@ func (r *pluginResource) applyConfig(ctx context.Context, plan pluginModel, stat
 
 	info, cfgErr, err := r.data.client.UpdatePluginConfig(ctx, plan.Name.ValueString(), plan.Enabled.ValueBool(), merged)
 	if err != nil {
-		diags.AddError("Cannot configure plugin", err.Error())
+		addAPIError(diags, "Cannot configure plugin", err)
 		return
 	}
 	if cfgErr != "" {
@@ -147,9 +147,11 @@ func (r *pluginResource) Read(ctx context.Context, req resource.ReadRequest, res
 		return
 	}
 
-	plugins, err := r.data.client.ListPlugins(ctx)
+	plugins, err := readRetryValue(ctx, func(ctx context.Context) ([]sdk.PluginInfo, error) {
+		return r.data.client.ListPlugins(ctx)
+	})
 	if err != nil {
-		resp.Diagnostics.AddError("Cannot list plugins", err.Error())
+		addAPIError(&resp.Diagnostics, "Cannot list plugins", err)
 		return
 	}
 
@@ -174,7 +176,7 @@ func (r *pluginResource) Delete(ctx context.Context, req resource.DeleteRequest,
 		return
 	}
 	if _, err := r.data.client.DisablePlugin(ctx, state.Name.ValueString()); err != nil && !isNotFound(err) {
-		resp.Diagnostics.AddError("Cannot disable plugin", err.Error())
+		addAPIError(&resp.Diagnostics, "Cannot disable plugin", err)
 	}
 }
 

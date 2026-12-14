@@ -122,7 +122,7 @@ func (d *accessExplainDataSource) Read(ctx context.Context, req datasource.ReadR
 		cfg.User.ValueString(),
 	)
 	if err != nil {
-		resp.Diagnostics.AddError("Cannot explain access", err.Error())
+		addAPIError(&resp.Diagnostics, "Cannot explain access", err)
 		return
 	}
 

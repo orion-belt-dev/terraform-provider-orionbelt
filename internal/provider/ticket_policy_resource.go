@@ -113,7 +113,7 @@ func (r *ticketPolicyResource) put(ctx context.Context, plan ticketPolicyModel, 
 	}
 	saved, err := r.data.client.PutTicketPolicy(ctx, toTicketPolicy(plan))
 	if err != nil {
-		diags.AddError("Cannot save ticket policy", err.Error())
+		addAPIError(diags, "Cannot save ticket policy", err)
 		return
 	}
 	diags.Append(state.Set(ctx, fromTicketPolicy(saved))...)
@@ -123,9 +123,11 @@ func (r *ticketPolicyResource) Read(ctx context.Context, _ resource.ReadRequest,
 	if !requireClient(r.data, &resp.Diagnostics) {
 		return
 	}
-	policy, err := r.data.client.GetTicketPolicy(ctx)
+	policy, err := readRetryValue(ctx, func(ctx context.Context) (*sdk.TicketPolicy, error) {
+		return r.data.client.GetTicketPolicy(ctx)
+	})
 	if err != nil {
-		resp.Diagnostics.AddError("Cannot read ticket policy", err.Error())
+		addAPIError(&resp.Diagnostics, "Cannot read ticket policy", err)
 		return
 	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, fromTicketPolicy(policy))...)
@@ -136,7 +138,7 @@ func (r *ticketPolicyResource) Delete(ctx context.Context, _ resource.DeleteRequ
 		return
 	}
 	if _, err := r.data.client.PutTicketPolicy(ctx, sdk.TicketPolicy{}); err != nil {
-		resp.Diagnostics.AddError("Cannot reset ticket policy", err.Error())
+		addAPIError(&resp.Diagnostics, "Cannot reset ticket policy", err)
 	}
 }
 

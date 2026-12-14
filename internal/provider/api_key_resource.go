@@ -106,7 +106,7 @@ func (r *apiKeyResource) Create(ctx context.Context, req resource.CreateRequest,
 
 	out, err := r.data.client.CreateAPIKey(ctx, createReq)
 	if err != nil {
-		resp.Diagnostics.AddError("Cannot create API key", err.Error())
+		addAPIError(&resp.Diagnostics, "Cannot create API key", err)
 		return
 	}
 
@@ -135,9 +135,11 @@ func (r *apiKeyResource) Read(ctx context.Context, req resource.ReadRequest, res
 		return
 	}
 
-	keys, err := r.data.client.ListAPIKeys(ctx)
+	keys, err := readRetryValue(ctx, func(ctx context.Context) ([]sdk.APIKey, error) {
+		return r.data.client.ListAPIKeys(ctx)
+	})
 	if err != nil {
-		resp.Diagnostics.AddError("Cannot list API keys", err.Error())
+		addAPIError(&resp.Diagnostics, "Cannot list API keys", err)
 		return
 	}
 
@@ -175,11 +177,11 @@ func (r *apiKeyResource) Delete(ctx context.Context, req resource.DeleteRequest,
 	}
 	// Revoke first so the key stops working immediately, then delete the record.
 	if err := r.data.client.RevokeAPIKey(ctx, state.ID.ValueString()); err != nil && !isNotFound(err) {
-		resp.Diagnostics.AddError("Cannot revoke API key", err.Error())
+		addAPIError(&resp.Diagnostics, "Cannot revoke API key", err)
 		return
 	}
 	if err := r.data.client.DeleteAPIKey(ctx, state.ID.ValueString()); err != nil && !isNotFound(err) {
-		resp.Diagnostics.AddError("Cannot delete API key", err.Error())
+		addAPIError(&resp.Diagnostics, "Cannot delete API key", err)
 	}
 }
 

@@ -69,7 +69,7 @@ func (r *userListResource) List(ctx context.Context, req list.ListRequest, strea
 	}
 	users, err := r.data.client.ListUsers(ctx)
 	if err != nil {
-		diags.AddError("Cannot list users", err.Error())
+		addAPIError(&diags, "Cannot list users", err)
 		stream.Results = list.ListResultsStreamDiagnostics(diags)
 		return
 	}
@@ -144,7 +144,7 @@ func (r *machineAccessListResource) List(ctx context.Context, req list.ListReque
 	}
 	machines, err := r.data.client.ListMachines(ctx)
 	if err != nil {
-		diags.AddError("Cannot list machines", err.Error())
+		addAPIError(&diags, "Cannot list machines", err)
 		stream.Results = list.ListResultsStreamDiagnostics(diags)
 		return
 	}
@@ -167,7 +167,7 @@ func (r *machineAccessListResource) List(ctx context.Context, req list.ListReque
 			if req.IncludeResource {
 				model := machineAccessModel{ID: types.StringValue(m.ID), MachineID: types.StringValue(m.ID)}
 				if err := r.refresh(ctx, &model); err != nil {
-					result.Diagnostics.AddError("Cannot list machine permissions", err.Error())
+					addAPIError(&result.Diagnostics, "Cannot list machine permissions", err)
 				} else {
 					result.Diagnostics.Append(result.Resource.Set(ctx, model)...)
 				}
@@ -238,7 +238,7 @@ func (r *permissionListResource) List(ctx context.Context, req list.ListRequest,
 	}
 	perms, err := r.data.client.ListAllPermissions(ctx, 0)
 	if err != nil {
-		diags.AddError("Cannot list permissions", err.Error())
+		addAPIError(&diags, "Cannot list permissions", err)
 		stream.Results = list.ListResultsStreamDiagnostics(diags)
 		return
 	}
@@ -324,7 +324,7 @@ func (r *agentListResource) List(ctx context.Context, req list.ListRequest, stre
 	}
 	machines, err := r.data.client.ListMachines(ctx)
 	if err != nil {
-		diags.AddError("Cannot list machines", err.Error())
+		addAPIError(&diags, "Cannot list machines", err)
 		stream.Results = list.ListResultsStreamDiagnostics(diags)
 		return
 	}

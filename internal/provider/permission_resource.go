@@ -140,7 +140,7 @@ func (r *permissionResource) Create(ctx context.Context, req resource.CreateRequ
 		return p.UserID == plan.UserID.ValueString() && p.AccessType == plan.AccessType.ValueString()
 	})
 	if err != nil {
-		resp.Diagnostics.AddError("Cannot list machine permissions", err.Error())
+		addAPIError(&resp.Diagnostics, "Cannot list machine permissions", err)
 		return
 	}
 	if existing != nil {
@@ -163,7 +163,7 @@ func (r *permissionResource) Create(ctx context.Context, req resource.CreateRequ
 		ExpiresAt:   expiryRequestValue(plan.ExpiresAt),
 	})
 	if err != nil {
-		resp.Diagnostics.AddError("Cannot grant permission", err.Error())
+		addAPIError(&resp.Diagnostics, "Cannot grant permission", err)
 		return
 	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, permissionToModel(perm, plan))...)
@@ -190,7 +190,7 @@ func (r *permissionResource) Read(ctx context.Context, req resource.ReadRequest,
 		return
 	}
 	if err != nil {
-		resp.Diagnostics.AddError("Cannot read permission", err.Error())
+		addAPIError(&resp.Diagnostics, "Cannot read permission", err)
 		return
 	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, permissionToModel(perm, state))...)
@@ -219,7 +219,7 @@ func (r *permissionResource) Update(ctx context.Context, req resource.UpdateRequ
 	}
 	perm, err := patchGrant(ctx, r.data.client, state.ID.ValueString(), users, plan.ExpiresAt)
 	if err != nil {
-		resp.Diagnostics.AddError("Cannot update permission", err.Error())
+		addAPIError(&resp.Diagnostics, "Cannot update permission", err)
 		return
 	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, permissionToModel(perm, plan))...)
@@ -237,7 +237,7 @@ func (r *permissionResource) Delete(ctx context.Context, req resource.DeleteRequ
 	}
 	err := r.data.client.RevokePermission(ctx, state.ID.ValueString())
 	if err != nil && !isNotFound(err) {
-		resp.Diagnostics.AddError("Cannot revoke permission", err.Error())
+		addAPIError(&resp.Diagnostics, "Cannot revoke permission", err)
 	}
 }
 
@@ -253,7 +253,9 @@ func (r *permissionResource) ImportState(ctx context.Context, req resource.Impor
 }
 
 func (r *permissionResource) findGrant(ctx context.Context, machineID string, match func(sdk.Permission) bool) (*sdk.Permission, error) {
-	perms, err := r.data.client.GetMachinePermissions(ctx, machineID)
+	perms, err := readRetryValue(ctx, func(ctx context.Context) ([]sdk.Permission, error) {
+		return r.data.client.GetMachinePermissions(ctx, machineID)
+	})
 	if err != nil {
 		return nil, err
 	}

@@ -2,25 +2,17 @@ package provider
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
-	"net/http"
 	"time"
 
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
-	"github.com/orion-belt-dev/orion-belt/pkg/sdk"
 	"golang.org/x/crypto/ssh"
 
 	"github.com/orion-belt-dev/terraform-provider-orionbelt/internal/compliance"
 )
-
-func isNotFound(err error) bool {
-	var apiErr *sdk.APIError
-	return errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusNotFound
-}
 
 func errInvalidDuration(field, value string) error {
 	return fmt.Errorf("%s: %q is not a positive Go duration such as 8h", field, value)
