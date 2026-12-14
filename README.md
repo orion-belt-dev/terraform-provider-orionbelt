@@ -1,6 +1,6 @@
 # terraform-provider-orionbelt
 
-Terraform and OpenTofu provider for the [Orion Belt](https://github.com/orion-belt-dev/orion-belt) access gateway. Users, grants, agents and risk policy as code, with SOC 2, ISO 27001 and PCI DSS 4.0 rules enforced by the provider.
+Terraform and OpenTofu provider for the [Orion Belt](https://github.com/orion-belt-dev/orion-belt) access gateway (1.7.0 or newer). Users, grants, agents and risk policy as code, with SOC 2, ISO 27001 and PCI DSS 4.0 rules enforced by the provider.
 
 - Rules are checked at plan and again at apply. Errors cite the control.
 - `orionbelt_machine_access` revokes grants made outside Terraform.
